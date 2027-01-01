@@ -17,10 +17,6 @@ ASKS = {
         "and give one short natural example sentence. Write the definition in Traditional "
         "Chinese, then in English."
     ),
-    "simple_zh": (
-        "Explain what the target passage means in simpler Traditional Chinese that a learner "
-        "can follow."
-    ),
     "english": (
         "Translate the target passage into natural English, then briefly explain any idioms, "
         "cultural references or tricky grammar."

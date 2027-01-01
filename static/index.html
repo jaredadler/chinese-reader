@@ -40,10 +40,17 @@
   </main>
 
   <div class="actionbar" id="actionBar" hidden>
-    <button type="button" data-action="define" title="Look up in the dictionary">Define</button>
-    <button type="button" data-action="explain" title="Ask AI what it means here">Explain</button>
-    <button type="button" data-action="simple_zh">簡白中文</button>
-    <button type="button" data-action="english">English</button>
+    <button type="button" data-action="define" title="Look up in Dictionary" aria-label="Look up in Dictionary">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 7C10 5 7 4 3 4v14c4 0 7 1 9 3 2-2 5-3 9-3V4c-4 0-7 1-9 3zM12 7v14"/>
+      </svg>
+    </button>
+    <span class="joined" role="group" aria-label="Explain">
+      <span aria-hidden="true">Explain</span>
+      <button type="button" data-action="english" title="Translate and explain in English" aria-label="Explain in English">英</button>
+      <button type="button" data-action="explain" title="Explain in Chinese, then English" aria-label="Explain in Chinese">中</button>
+    </span>
     <button type="button" id="highlightBtn">Highlight</button>
     <button type="button" id="copyBtn" hidden>Copy</button>
   </div>

@@ -3,8 +3,8 @@
 A private web app for reading zhuyin-annotated Chinese articles on a computer or phone.
 
 - Upload `.html` articles and keep them in a library.
-- Select a word and press **Define** for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
-- Ask Gemini to explain the selection in context, put it in simpler Chinese, or translate it.
+- Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
+- Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
 - On a phone, tap a word to select it, or hold and slide to select a passage.
 - Highlight text. Highlights and answers sync between devices and export to Markdown.
 
@@ -146,7 +146,7 @@ Good to know:
 
 ## Dictionaries
 
-- **重編國語辭典修訂本**, © Ministry of Education, Taiwan, [CC BY-ND 3.0 TW](https://creativecommons.org/licenses/by-nd/3.0/tw/), looked up through [moedict.tw](https://www.moedict.tw/). When you press Define on a short run of Chinese characters, your server sends just those characters to moedict.tw. If the site is down, Define carries on without it. Quotations from classical texts are left out.
+- **重編國語辭典修訂本**, © Ministry of Education, Taiwan, [CC BY-ND 3.0 TW](https://creativecommons.org/licenses/by-nd/3.0/tw/), looked up through [moedict.tw](https://www.moedict.tw/). When you use Define on a short run of Chinese characters, your server sends just those characters to moedict.tw. If the site is down, Define carries on without it. Quotations from classical texts are left out.
 - **[CC-CEDICT](https://cc-cedict.org/)**, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), ships as `app/cedict.txt.gz`. The app shows its pinyin as zhuyin and prefers the Taiwan reading where one is given. To update it:
   ```bash
   curl -fL -o app/cedict.txt.gz https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz

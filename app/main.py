@@ -191,7 +191,7 @@ AI_LABEL = "AI answer (no dictionary entry found)\n\n"
 
 
 class Explain(BaseModel):
-    action: Literal["define", "explain", "simple_zh", "english"]
+    action: Literal["define", "explain", "english"]
     text: str = Field(min_length=1, max_length=1000)
     context: str = Field("", max_length=4000)
 

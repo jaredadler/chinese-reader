@@ -111,7 +111,7 @@ def test_explain(client):
 
 
 @pytest.mark.parametrize("bad", [
-    {"action": "other"}, {"text": ""}, {"text": "x" * 1001}, {"context": "x" * 4001},
+    {"action": "other"}, {"action": "simple_zh"}, {"text": ""}, {"text": "x" * 1001}, {"context": "x" * 4001},
 ])
 def test_bad_explain(client, bad):
     body = {"action": "define", "text": "銀行", "context": "", **bad}
