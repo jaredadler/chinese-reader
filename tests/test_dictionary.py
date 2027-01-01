@@ -1,6 +1,7 @@
 """Dictionary lookups, with moedict.tw replaced by canned replies."""
 import asyncio
 import re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote
 
 import httpx
@@ -37,7 +38,9 @@ def asked(monkeypatch):
 
 
 def define(text):
-    return asyncio.run(dictionary.define(text))
+    # In its own thread: the browser tests leave an event loop running in this one
+    with ThreadPoolExecutor(1) as pool:
+        return pool.submit(asyncio.run, dictionary.define(text)).result()
 
 
 def ask(text, action="define"):
