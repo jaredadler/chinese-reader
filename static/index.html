@@ -8,30 +8,34 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body data-theme="light">
-  <header class="topbar">
-    <label>Size <input id="sizeRange" type="range" min="16" max="30" value="22"></label>
-    <select id="themeSelect" aria-label="Theme">
-      <option value="light">Paper</option>
-      <option value="sepia">Sepia</option>
-      <option value="dark">Dark</option>
-    </select>
-    <button id="verticalBtn" type="button" lang="zh-Hant" aria-pressed="false" title="Vertical text, read from right to left">直排</button>
-    <button id="exportBtn" type="button" aria-label="Export notes">Export<span class="wide"> notes</span></button>
-    <span id="status" role="status"></span>
-  </header>
-
   <main class="workspace">
-    <nav class="library" id="library" aria-label="Articles">
-      <div class="library-head">
-        <h2>Articles</h2>
-        <button type="button" id="libraryBtn" class="arrow" aria-controls="library" aria-expanded="true" aria-label="Close articles" title="Close articles"><span id="currentTitle"></span></button>
-      </div>
+    <aside class="library" id="library">
+      <nav class="tabs">
+        <button type="button" class="active" data-tab="articlesPane"><span id="articlesLabel">Articles</span><span id="currentTitle"></span></button>
+        <button type="button" data-tab="viewPane">View</button>
+        <button type="button" id="libraryBtn" class="arrow" aria-controls="library" aria-expanded="true" aria-label="Close sidebar" title="Close sidebar"></button>
+      </nav>
       <div class="library-body">
-        <button type="button" id="uploadBtn">Upload article</button>
-        <input id="fileInput" type="file" accept=".html,.htm" hidden>
-        <ul id="articleList"></ul>
+        <div id="articlesPane" class="pane">
+          <button type="button" id="uploadBtn" class="main-action">Upload article</button>
+          <input id="fileInput" type="file" accept=".html,.htm" hidden>
+          <ul id="articleList"></ul>
+        </div>
+        <div id="viewPane" class="pane" hidden>
+          <label class="option">Size <input id="sizeRange" type="range" min="16" max="30" value="22"></label>
+          <label class="option">Color
+            <select id="themeSelect">
+              <option value="light">Paper</option>
+              <option value="sepia">Sepia</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <div class="option">Vertical text
+            <button id="verticalBtn" type="button" lang="zh-Hant" aria-pressed="false" title="Vertical text, read from right to left">直排</button>
+          </div>
+        </div>
       </div>
-    </nav>
+    </aside>
     <div id="backdrop"></div>
     <iframe id="viewer" title="Article" sandbox="allow-same-origin"></iframe>
     <aside class="sidebar" id="panel">
@@ -44,9 +48,14 @@
         <div class="box" id="selectedPreview">Select text in the article.</div>
         <div class="box" id="aiOutput">The answer will appear here.</div>
       </div>
-      <div id="notesPane" class="pane" hidden></div>
+      <div id="notesPane" class="pane" hidden>
+        <button type="button" id="exportBtn" class="main-action">Export notes</button>
+        <div id="noteList"></div>
+      </div>
     </aside>
   </main>
+
+  <div id="status" role="status"></div>
 
   <div class="actionbar" id="actionBar" hidden>
     <button type="button" data-action="define" title="Look up in Dictionary" aria-label="Look up in Dictionary">

@@ -20,7 +20,12 @@ const clean = t => t.replace(/[\u{E0100}-\u{E01EF}]/gu, "").trim();
 // The server rejects longer fields. Never cut a character in half.
 const clip = (t, max) => t.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
-function status(message) { $("status").textContent = message; }
+let statusTimer;
+function status(message) {   // one ending in "..." stays until the work is done
+  clearTimeout(statusTimer);
+  $("status").textContent = message;
+  if (!message.endsWith("...")) statusTimer = setTimeout(() => status(""), 6000);
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -205,7 +210,7 @@ function bindScrolling(doc) {
 }
 $("themeSelect").onchange = e => { document.body.dataset.theme = e.target.value; styleArticle(); };
 
-// The articles and the panel each have an arrow that stays at the edge when closed
+// The left sidebar and the panel each have an arrow that stays at the edge when closed
 function side(button, closedClass, name) {
   const set = open => {
     document.body.classList.toggle(closedClass, !open);
@@ -216,14 +221,15 @@ function side(button, closedClass, name) {
   return set;
 }
 const setPanel = side($("panelBtn"), "no-panel", "panel");
-const setLibrary = side($("libraryBtn"), "no-library", "articles");
+const setLibrary = side($("libraryBtn"), "no-library", "sidebar");
 $("backdrop").onclick = () => setLibrary(false);   // only on narrow screens
 
 function showPane(id) {
-  setPanel(true);
-  document.querySelectorAll("[data-tab]").forEach(b =>
+  const box = $(id).closest("aside");
+  (box.id === "panel" ? setPanel : setLibrary)(true);
+  box.querySelectorAll("[data-tab]").forEach(b =>
     b.classList.toggle("active", b.dataset.tab === id));
-  document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== id);
+  box.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== id);
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showPane(b.dataset.tab));
 
@@ -538,7 +544,8 @@ $("highlightBtn").onclick = guard(async () => {
 
 function renderNotes() {
   $("noteCount").textContent = notes.length;
-  $("notesPane").replaceChildren(...notes.map(n => {
+  $("exportBtn").disabled = !notes.length;
+  $("noteList").replaceChildren(...notes.map(n => {
     const card = el("div", "box");
     card.append(el("div", "quote", n.quote));
     if (n.aiNote) card.append(el("div", "", n.aiNote));
@@ -558,7 +565,6 @@ function renderNotes() {
 }
 
 $("exportBtn").onclick = () => {
-  if (!notes.length) return status("No highlights yet.");
   const md = notes.map(n =>
     `## ${n.quote}\n- Source: ${n.source}\n- Context: ${n.context}` +
     (n.aiNote ? `\n\n${n.aiNote}` : "")).join("\n\n---\n\n");
@@ -580,6 +586,6 @@ guard(async () => {
   try { setVertical(!!localStorage.getItem("vertical")); } catch {}
   try { last = localStorage.getItem("lastArticle") || ""; } catch {}
   await loadArticles();
-  if (!articles.length) setLibrary(true);
+  if (!articles.length) showPane("articlesPane");
   await openArticle(last);
 })();
