@@ -2,7 +2,7 @@
 
 A private web app for reading zhuyin-annotated Chinese articles on a computer or phone.
 
-- Upload `.html` articles and keep them in a library.
+- Upload `.html` articles and keep them in a library: a sidebar on a computer, a drop-down list on a phone.
 - Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
 - On a phone, tap a word to select it, or hold and slide to select a passage.

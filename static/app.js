@@ -6,7 +6,8 @@ const touch = matchMedia("(pointer: coarse)").matches;  // finger is the main po
 
 let articles = [];
 let notes = [];
-let articleId = "";
+let articleId = "";        // the article on screen, once it has loaded
+let chosenId = "";         // the article marked in the list
 let selection = null;      // { text, context, start, end, noteId?, answers }
 let controller = null;     // cancels the running AI request
 let openSeq = 0;           // ignores slow loads of an article no longer wanted
@@ -50,12 +51,30 @@ const guard = fn => async (...args) => {
 };
 
 // ---------- articles ----------
-async function loadArticles(selectId) {
+async function loadArticles() {
   articles = await (await api("/api/articles")).json();
-  $("articleSelect").replaceChildren(
-    new Option(articles.length ? "Choose an article" : "No articles yet", ""),
-    ...articles.map(a => new Option(a.title, a.id)));
-  await openArticle(selectId || "");
+  renderArticles();
+}
+
+function renderArticles() {
+  const none = articles.length ? "Choose an article" : "No articles yet";
+  $("currentTitle").textContent = articles.find(a => a.id === chosenId)?.title ?? none;
+  $("articleList").replaceChildren(...articles.map(a => {
+    const row = el("li");
+    const open = el("button", "title", a.title);
+    open.append(el("small", "", new Date(a.createdAt).toLocaleDateString("sv")));
+    if (a.id === chosenId) open.ariaCurrent = "true";
+    open.onclick = guard(async () => {
+      if (narrow.matches) setLibrary(false);
+      if (a.id !== articleId) await openArticle(a.id);
+    });
+    const del = el("button", "trash");
+    del.ariaLabel = del.title = `Delete "${a.title}"`;
+    del.onclick = guard(() => deleteArticle(a));
+    row.append(open, del);
+    return row;
+  }));
+  if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file to start."));
 }
 
 async function openArticle(id) {
@@ -63,8 +82,8 @@ async function openArticle(id) {
   if (!articles.some(a => a.id === id)) id = "";
   articleId = "";
   clearSelection();
-  $("articleSelect").value = id;
-  $("deleteArticleBtn").disabled = !id;
+  chosenId = id;
+  renderArticles();
   viewer.srcdoc = "";
   if (!id) return;
   status("Loading...");
@@ -82,6 +101,7 @@ async function openArticle(id) {
   try { localStorage.setItem("lastArticle", id); } catch {}
 }
 
+$("uploadBtn").onclick = () => $("fileInput").click();
 $("fileInput").onchange = guard(async e => {
   const file = e.target.files[0];
   e.target.value = "";
@@ -91,17 +111,17 @@ $("fileInput").onchange = guard(async e => {
   const form = new FormData();
   form.append("file", file);
   const saved = await (await api("/api/articles", { method: "POST", body: form })).json();
-  await loadArticles(saved.id);
-});
-
-$("articleSelect").onchange = guard(e => openArticle(e.target.value));
-
-$("deleteArticleBtn").onclick = guard(async () => {
-  const a = articles.find(x => x.id === $("articleSelect").value);
-  if (!a || !confirm(`Delete "${a.title}"? Highlights are kept.`)) return;
-  await api(`/api/articles/${a.id}`, { method: "DELETE" });
+  if (narrow.matches) setLibrary(false);
   await loadArticles();
+  await openArticle(saved.id);
 });
+
+async function deleteArticle(a) {
+  if (!confirm(`Delete "${a.title}"? Highlights are kept.`)) return;
+  await api(`/api/articles/${a.id}`, { method: "DELETE" });
+  if (a.id === chosenId) await openArticle("");
+  await loadArticles();
+}
 
 // ---------- appearance ----------
 function styleArticle() {
@@ -129,14 +149,19 @@ function styleArticle() {
 $("sizeRange").oninput = styleArticle;
 $("themeSelect").onchange = e => { document.body.dataset.theme = e.target.value; styleArticle(); };
 
-// Closing leaves the tab row (or on wide screens just the arrow) at the edge
-function setPanel(open) {
-  document.body.classList.toggle("no-panel", !open);
-  const button = $("panelBtn");
-  button.ariaExpanded = open;
-  button.ariaLabel = button.title = open ? "Close panel" : "Open panel";
+// The articles and the panel each have an arrow that stays at the edge when closed
+function side(button, closedClass, name) {
+  const set = open => {
+    document.body.classList.toggle(closedClass, !open);
+    button.ariaExpanded = open;
+    button.ariaLabel = button.title = `${open ? "Close" : "Open"} ${name}`;
+  };
+  button.onclick = () => set(document.body.classList.contains(closedClass));
+  return set;
 }
-$("panelBtn").onclick = () => setPanel(document.body.classList.contains("no-panel"));
+const setPanel = side($("panelBtn"), "no-panel", "panel");
+const setLibrary = side($("libraryBtn"), "no-library", "articles");
+$("backdrop").onclick = () => setLibrary(false);   // only on narrow screens
 
 function showPane(id) {
   setPanel(true);
@@ -491,10 +516,13 @@ $("exportBtn").onclick = () => {
 // ---------- start ----------
 guard(async () => {
   if (narrow.matches) setPanel(false);
+  if (innerWidth < 1100) setLibrary(false);   // leave room to read
   notes = await (await api("/api/notes")).json();
   notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   renderNotes();
   let last = "";
   try { last = localStorage.getItem("lastArticle") || ""; } catch {}
-  await loadArticles(last);
+  await loadArticles();
+  if (!articles.length) setLibrary(true);
+  await openArticle(last);
 })();
