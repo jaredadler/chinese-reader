@@ -395,7 +395,9 @@ def test_library(page, tmp_path):
 
 def test_vertical_text(page, tmp_path):
     long = tmp_path / "long.html"
-    long.write_text("<h1>長文</h1>" + "".join(
+    # Name a font: WenQuanYi, which Playwright installs, piles vertical text up in one spot
+    style = "<style>body { font-family:'Noto Sans CJK TC' }</style>"
+    long.write_text(style + "<h1>長文</h1>" + "".join(
         f"<p id=p{i}>{'他在銀行工作了十年，終於決定休一個長假。' * 8}</p>" for i in range(40)), "utf-8")
     article = upload(page, long)
     button = page.get_by_role("button", name="直排")
