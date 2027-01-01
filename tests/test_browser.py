@@ -287,6 +287,12 @@ def test_tap_selects_whole_words(page, tmp_path):
 
 
 def test_panel_toggle(page):
+    def assert_fits():  # one pixel too many gives the whole page scrollbars
+        assert page.evaluate("""() => {
+            const { scrollWidth, scrollHeight } = document.documentElement;
+            return [scrollWidth, scrollHeight];
+        }""") == [page.viewport_size["width"], page.viewport_size["height"]]
+
     upload(page)
     answer, notes = page.locator("#aiPane"), page.locator("#notesPane")
     opener = page.get_by_role("button", name="Open panel")
@@ -305,9 +311,11 @@ def test_panel_toggle(page):
         expect(notes).to_be_visible()
         page.press_button(page.locator("[data-tab=aiPane]"))
     expect(answer).to_be_visible()
+    assert_fits()
     width = page.locator("#viewer").bounding_box()["width"]
     page.press_button(closer)
     expect(answer).to_be_hidden()
+    assert_fits()
     if not page.is_phone:  # the article gets the space
         assert page.locator("#viewer").bounding_box()["width"] > width + 300
     page.press_button(opener)
