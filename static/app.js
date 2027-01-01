@@ -131,9 +131,29 @@ async function deleteArticle(a) {
 }
 
 // ---------- appearance ----------
+// Numbers stand upright in columns, unless they are part of a Latin word (COVID-19, 5G).
+// CSS can't pick them out, so wrap them, in an element no article's own style can match.
+const NUMBER = /(?<![\p{Script=Latin}\d]|\p{Script=Latin}-|\d[.,:])\d+(?:[.,:]\d+)*(?![\p{Script=Latin}\d]|[.,:]\d)%?/gu;
+function wrapNumbers(doc) {
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode())
+    if (!walker.currentNode.parentElement.closest("reader-number, script, style")) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    for (const match of [...node.data.matchAll(NUMBER)].reverse()) {   // last first, so positions stay right
+      const number = node.splitText(match.index);
+      number.splitText(match[0].length);
+      const wrapper = doc.createElement("reader-number");
+      number.replaceWith(wrapper);
+      wrapper.append(number);
+    }
+  }
+}
+
 function styleArticle() {
   const doc = viewer.contentDocument;
   if (!doc?.body) return;
+  if (vertical) wrapNumbers(doc);
   let style = doc.getElementById("reader-style");
   if (!style) {
     style = doc.createElement("style");
@@ -151,6 +171,7 @@ function styleArticle() {
     ${vertical ? `
     html, body { writing-mode:vertical-rl !important; width:auto !important; height:auto !important;
       max-width:none !important; max-height:none !important; }
+    reader-number { text-orientation:upright; }
     html { overscroll-behavior:none; }   /* a swipe past the end is not "back" */
     body { padding:1em 1em 72px !important; }   /* the action bar fits below the columns */
     img { max-width:90vw !important; max-height:calc(100vh - 110px) !important; width:auto; }` : ""}
@@ -296,7 +317,7 @@ function choose(doc, range, text) {
 // into single characters. Until its answer arrives the browser's splitter is used.
 let wordLengths = new Map();   // block -> the length of each of its words, in characters
 const blockOf = node =>
-  node.parentElement.closest(BLOCKS) || node.parentElement.closest(":not(mark.user-hl)");
+  node.parentElement.closest(BLOCKS) || node.parentElement.closest(":not(mark.user-hl, reader-number)");
 function unitsIn(block) {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   const all = [];
