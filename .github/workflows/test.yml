@@ -1,0 +1,26 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: playwright install --with-deps chromium
+      - run: shellcheck -x setup.sh deploy.sh scripts/common.sh
+      - run: python -m pytest
+      - run: docker build -t reader .
+      - name: Container starts
+        run: |
+          docker run -d --name reader -e DATA_DIR=/tmp/data -e FAKE_AI=1 -p 8080:8080 reader
+          curl --retry 10 --retry-all-errors --retry-delay 1 -fsS localhost:8080/api/articles

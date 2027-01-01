@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zhuyin Reader</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-theme="light">
+  <header class="topbar">
+    <label class="button" for="fileInput">Upload</label>
+    <input id="fileInput" type="file" accept=".html,.htm" hidden>
+    <select id="articleSelect" aria-label="Article"></select>
+    <button id="deleteArticleBtn" type="button">Delete</button>
+    <label>Size <input id="sizeRange" type="range" min="16" max="30" value="22"></label>
+    <select id="themeSelect" aria-label="Theme">
+      <option value="light">Paper</option>
+      <option value="sepia">Sepia</option>
+      <option value="dark">Dark</option>
+    </select>
+    <button id="exportBtn" type="button">Export notes</button>
+    <button id="panelBtn" type="button">Panel</button>
+    <span id="status" role="status"></span>
+  </header>
+
+  <main class="workspace">
+    <iframe id="viewer" title="Article" sandbox="allow-same-origin"></iframe>
+    <aside class="sidebar">
+      <nav class="tabs">
+        <button type="button" class="active" data-tab="aiPane">AI</button>
+        <button type="button" data-tab="notesPane">Highlights (<span id="noteCount">0</span>)</button>
+      </nav>
+      <div id="aiPane" class="pane">
+        <div class="box" id="selectedPreview">Select text in the article.</div>
+        <div class="box" id="aiOutput">AI response will appear here.</div>
+      </div>
+      <div id="notesPane" class="pane" hidden></div>
+    </aside>
+  </main>
+
+  <div class="actionbar" id="actionBar" hidden>
+    <button type="button" data-action="define">Define</button>
+    <button type="button" data-action="simple_zh">簡白中文</button>
+    <button type="button" data-action="english">English</button>
+    <button type="button" id="highlightBtn">Highlight</button>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

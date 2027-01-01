@@ -1,0 +1,17 @@
+# Your own settings, credentials and articles: never commit these
+deploy.env
+.env
+.env.*
+iap_settings.yaml
+client_secret*.json
+*credentials*.json
+*service-account*.json
+*.pem
+*.key
+data/
+
+.venv/
+__pycache__/
+.pytest_cache/
+test-results/
+.DS_Store

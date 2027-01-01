@@ -1,0 +1,213 @@
+"""Routes, security headers and static files."""
+import re
+import uuid
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator, model_validator
+from starlette.datastructures import Headers, MutableHeaders
+
+from . import ai, storage
+
+MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
+CSP = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; "
+    "font-src 'self' data:; script-src 'self'; connect-src 'self'; frame-src 'self'; "
+    "object-src 'none'; base-uri 'none'"
+)
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+store = storage.from_env()
+
+
+# ---------- security ----------
+class Guard:
+    """Adds security headers, and refuses writes without the CSRF header."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["Content-Security-Policy"] = CSP
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Cache-Control"] = (
+                    "no-store" if scope["path"].startswith("/api/") else "no-cache"
+                )
+            await send(message)
+
+        if scope["method"] not in ("GET", "HEAD", "OPTIONS") and not Headers(scope=scope).get(
+            "x-requested-with"
+        ):
+            refusal = JSONResponse({"detail": "Missing X-Requested-With header."}, 403)
+            return await refusal(scope, receive, send_with_headers)
+        await self.app(scope, receive, send_with_headers)
+
+
+app.add_middleware(Guard)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_: Request, err: RequestValidationError):
+    # The page shows `detail` as is, so send a sentence, not FastAPI's list
+    first = err.errors()[0]
+    field = ".".join(str(part) for part in first["loc"] if part not in ("body", "path"))
+    return JSONResponse({"detail": f"{field}: {first['msg']}" if field else first["msg"]}, 422)
+
+
+# ---------- articles ----------
+class _TitleParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.found = {}
+        self.open = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("h1", "title") and tag not in self.found:
+            self.open = tag
+            self.found[tag] = ""
+
+    def handle_endtag(self, tag):
+        if tag == self.open:
+            self.open = None
+
+    def handle_data(self, data):
+        if self.open:
+            self.found[self.open] += data
+
+
+def article_title(html: str, filename: str) -> str:
+    parser = _TitleParser()
+    parser.feed(html)
+    parser.close()
+    for text in (parser.found.get("h1"), parser.found.get("title"), Path(filename).stem):
+        # Drop the invisible reading codes, from the title only
+        text = " ".join(re.sub("[\U000e0100-\U000e01ef]", "", text or "").split())
+        if text:
+            return text[:300]
+    return "Untitled"
+
+
+@app.get("/api/articles")
+def list_articles():
+    return store.list_articles()
+
+
+@app.post("/api/articles")
+def add_article(file: UploadFile):
+    name = file.filename or ""
+    if not name.lower().endswith((".html", ".htm")):
+        raise HTTPException(415, "Only .html or .htm files can be uploaded.")
+    html = file.file.read(MAX_UPLOAD + 1)
+    if len(html) > MAX_UPLOAD:
+        raise HTTPException(413, "File is over 30 MB.")
+    try:
+        text = html.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(400, "The file is not valid UTF-8.") from None
+    meta = {
+        "id": str(uuid.uuid4()),
+        "title": article_title(text, name),
+        "createdAt": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+        "size": len(html),
+    }
+    store.add_article(meta, html)
+    return meta
+
+
+@app.get("/api/articles/{article_id}")
+def get_article(article_id: uuid.UUID):
+    try:
+        html = store.get_article(str(article_id))
+    except storage.NotFound:
+        raise HTTPException(404, "Article not found.") from None
+    # Never text/html: untrusted markup is only rendered in the sandboxed iframe
+    return Response(html, media_type="text/plain; charset=utf-8")
+
+
+@app.delete("/api/articles/{article_id}")
+def delete_article(article_id: uuid.UUID):
+    store.delete_article(str(article_id))
+    return {}
+
+
+# ---------- notes ----------
+Offset = Annotated[int, Field(ge=0, le=100_000_000)]
+
+
+class Note(BaseModel):
+    articleId: uuid.UUID
+    source: str = Field(max_length=500)
+    start: Offset
+    end: Offset
+    quote: str = Field(min_length=1, max_length=20_000)
+    context: str = Field(max_length=4000)
+    aiNote: str = Field("", max_length=20_000)
+    createdAt: str = Field(max_length=40)
+
+    @field_validator("createdAt")
+    @classmethod
+    def is_iso(cls, value):
+        datetime.fromisoformat(value)
+        return value
+
+    @model_validator(mode="after")
+    def in_order(self):
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        return self
+
+
+@app.get("/api/notes")
+def list_notes():
+    return store.list_notes()
+
+
+@app.put("/api/notes/{note_id}")
+def put_note(note_id: uuid.UUID, note: Note):
+    store.put_note({"id": str(note_id), **note.model_dump(mode="json")})
+    return {}
+
+
+@app.delete("/api/notes/{note_id}")
+def delete_note(note_id: uuid.UUID):
+    store.delete_note(str(note_id))
+    return {}
+
+
+# ---------- AI ----------
+class Explain(BaseModel):
+    action: Literal["define", "simple_zh", "english"]
+    text: str = Field(min_length=1, max_length=1000)
+    context: str = Field("", max_length=4000)
+
+
+@app.post("/api/explain")
+async def explain(body: Explain):
+    pieces = ai.explain(body.action, body.text, body.context)
+    try:
+        # Wait for the first piece, so an early failure is a real error status
+        first = await anext(pieces)
+    except ai.AIError as err:
+        raise HTTPException(502, str(err)) from None
+
+    async def reply():
+        yield first
+        async for piece in pieces:
+            yield piece
+
+    return StreamingResponse(reply(), media_type="text/plain; charset=utf-8")
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True))
