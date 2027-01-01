@@ -501,3 +501,62 @@ def test_vertical_text(page, tmp_path):
     expect(button).to_have_attribute("aria-pressed", "true")
     assert state()["wide"]
     assert page.problems == []
+
+
+def test_numbers_in_vertical_text(page, tmp_path):
+    text = "2027年1月15日，3.5%的人和1,000位iPhone 16用戶在COVID-19時用5G看A4，1.5km。"
+    numbers = ["2027", "1", "15", "3.5%", "1,000", "16"]
+    html = tmp_path / "numbers.html"
+    html.write_text(
+        "<style>body { font-family:'Noto Sans CJK TC' } p > * { color:red }</style>"
+        f"<h1>數字</h1><p id=p>{text}</p><div id=d>他有100元</div>", "utf-8")
+    upload(page, html)
+
+    def texts(selector):  # Playwright's own queries make the sandboxed article log warnings here
+        return page.evaluate("""s => [...viewer.contentDocument.querySelectorAll(s)].map(e => e.textContent)""", selector)
+
+    def loaded():
+        for _ in range(100):  # the server's words arrive last
+            if page.evaluate("articleId && (!touch || wordLengths.size)"):
+                return
+            page.wait_for_timeout(200)
+
+    assert texts("reader-number") == []
+
+    # A highlight over part of a number is there before and after
+    select(page, "#p", 2, 6)
+    page.press_button(page.get_by_role("button", name="Highlight", exact=True))
+    expect(page.locator("#noteCount")).to_have_text("1")
+    assert texts("mark.user-hl") == ["27年1"]
+    page.evaluate("setVertical(true)")
+    page.evaluate("setVertical(false)")
+    page.evaluate("setVertical(true)")  # wrapping again changes nothing
+    assert texts("#p") == [text]
+    assert "".join(texts("mark.user-hl")) == "27年1"
+    page.evaluate("try { localStorage.setItem('vertical', '1') } catch {}")
+    page.reload()
+    loaded()
+    assert texts("#p reader-number") == numbers
+    assert "".join(texts("mark.user-hl")) == "27年1"
+    assert texts("#p") == [text]
+
+    # Upright digits stack: each is a full character tall. Sideways ones are narrower.
+    def height(char):
+        return page.evaluate("""i => {
+            const doc = document.getElementById("viewer").contentDocument;
+            const walker = doc.createTreeWalker(doc.querySelector("#p"), NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode()) && i >= node.length) i -= node.length;
+            const range = doc.createRange();
+            range.setStart(node, i);
+            range.setEnd(node, i + 1);
+            return range.getBoundingClientRect().height;
+        }""", text.index(char))
+    assert height("2") > 1.3 * height("G")
+    if page.is_phone:  # the words around a number can still be tapped
+        page.evaluate("viewer.contentDocument.getElementById('d').scrollIntoView({ inline: 'nearest' })")
+        x, y = point(page, "#d", 3)
+        assert 0 < x < page.viewport_size["width"]
+        page.touchscreen.tap(x, y)
+        expect(page.locator("#selectedPreview")).to_have_text("100")
+    assert page.problems == []
