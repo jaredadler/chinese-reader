@@ -134,7 +134,7 @@ def upload(page, path=FIXTURE):
 def test_reading_flow(page):
     page.on("dialog", lambda d: d.accept())
     article = upload(page)
-    expect(page.locator("#articleSelect option:checked")).to_have_text("銀行的長假")
+    expect(page.locator("#articleList [aria-current]")).to_contain_text("銀行的長假")
     expect(article.locator("#first")).to_contain_text(f"銀行{VS}")
 
     bar = page.locator("#actionBar")
@@ -190,8 +190,11 @@ def test_reading_flow(page):
     expect(page.locator("#noteCount")).to_have_text("0")
     expect(mark).to_have_count(0)
 
-    page.press_button(page.locator("#deleteArticleBtn"))
-    expect(page.locator("#articleSelect")).to_have_text("No articles yet")
+    if page.is_phone:
+        page.press_button(page.get_by_role("button", name="Open articles"))
+    page.press_button(page.get_by_role("button", name='Delete "銀行的長假"'))
+    expect(page.locator("#articleList")).to_contain_text("No articles yet")
+    expect(article.locator("#first")).to_have_count(0)
     assert page.problems == []
 
 
@@ -298,13 +301,15 @@ def test_tap_selects_whole_words(page, tmp_path):
     assert page.problems == []
 
 
-def test_panel_toggle(page):
-    def assert_fits():  # one pixel too many gives the whole page scrollbars
-        assert page.evaluate("""() => {
-            const { scrollWidth, scrollHeight } = document.documentElement;
-            return [scrollWidth, scrollHeight];
-        }""") == [page.viewport_size["width"], page.viewport_size["height"]]
+def assert_fits(page):
+    """One pixel too many gives the whole page scrollbars."""
+    assert page.evaluate("""() => {
+        const { scrollWidth, scrollHeight } = document.documentElement;
+        return [scrollWidth, scrollHeight];
+    }""") == [page.viewport_size["width"], page.viewport_size["height"]]
 
+
+def test_panel_toggle(page):
     upload(page)
     answer, notes = page.locator("#aiPane"), page.locator("#notesPane")
     opener = page.get_by_role("button", name="Open panel")
@@ -323,11 +328,11 @@ def test_panel_toggle(page):
         expect(notes).to_be_visible()
         page.press_button(page.locator("[data-tab=aiPane]"))
     expect(answer).to_be_visible()
-    assert_fits()
+    assert_fits(page)
     width = page.locator("#viewer").bounding_box()["width"]
     page.press_button(closer)
     expect(answer).to_be_hidden()
-    assert_fits()
+    assert_fits(page)
     if not page.is_phone:  # the article gets the space
         assert page.locator("#viewer").bounding_box()["width"] > width + 300
     page.press_button(opener)
@@ -338,4 +343,51 @@ def test_panel_toggle(page):
     select_bank(page)
     page.press_button(page.get_by_role("button", name="Look up in Dictionary"))
     expect(answer).to_contain_text("bank")
+    assert page.problems == []
+
+
+def test_library(page, tmp_path):
+    page.on("dialog", lambda d: d.accept())
+    items, current = page.locator("#articleList li"), page.locator("#articleList [aria-current]")
+    opener = page.get_by_role("button", name="Open articles")
+    closer = page.get_by_role("button", name="Close articles")
+    expect(items).to_have_text("No articles yet. Upload an .html file to start.")  # open when empty
+    with page.expect_file_chooser():
+        page.press_button(page.get_by_role("button", name="Upload article"))
+
+    article = upload(page)
+    other = tmp_path / "other.html"
+    other.write_text(f"<h1>{'很長的標題' * 20}</h1><p id=other>另一篇", "utf-8")
+    page.locator("#fileInput").set_input_files(other)
+    expect(article.locator("#other")).to_be_visible()
+    expect(items).to_have_count(2)
+    expect(current).to_contain_text("很長的標題")
+    assert_fits(page)
+
+    if page.is_phone:  # drops down over the article, and closes once one is chosen
+        expect(items.first).to_be_hidden()
+        expect(opener).to_contain_text("很長的標題")
+        height = page.locator("#viewer").bounding_box()["height"]
+        page.press_button(opener)
+        assert page.locator("#viewer").bounding_box()["height"] == height
+        page.touchscreen.tap(200, page.viewport_size["height"] - 100)  # outside
+        expect(items.first).to_be_hidden()
+        page.press_button(opener)
+    page.press_button(items.nth(1).locator(".title"))
+    expect(article.locator("#first")).to_be_visible()
+    expect(current).to_contain_text("銀行的長假")
+    if page.is_phone:
+        expect(items.first).to_be_hidden()
+        page.press_button(opener)
+
+    # Deleting another article leaves this one open
+    page.press_button(items.first.locator(".trash"))
+    expect(items).to_have_count(1)
+    expect(article.locator("#first")).to_be_visible()
+
+    page.press_button(closer)
+    expect(items.first).to_be_hidden()
+    assert_fits(page)
+    page.press_button(opener)
+    expect(items.first).to_be_visible()
     assert page.problems == []
