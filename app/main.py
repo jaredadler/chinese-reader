@@ -219,4 +219,14 @@ async def explain(body: Explain):
     return StreamingResponse(reply(), media_type="text/plain; charset=utf-8")
 
 
+@app.get("/words.txt")
+def words(request: Request):
+    """Lets the page find whole words on touch screens. Browsers keep it until it changes."""
+    data, tag = dictionary.word_list()
+    headers = {"ETag": f'W/"{tag}"', "Content-Encoding": "gzip"}
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers={"ETag": headers["ETag"]})
+    return Response(data, media_type="text/plain; charset=utf-8", headers=headers)
+
+
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True))

@@ -250,3 +250,28 @@ def test_no_copy_button_on_desktop(page):
     select_bank(page)
     expect(page.locator("#actionBar")).to_be_visible()
     expect(page.locator("#copyBtn")).to_be_hidden()
+
+
+@pytest.mark.parametrize("page", ["phone"], indirect=True)
+def test_tap_selects_whole_words(page, tmp_path):
+    # Chrome on Android splits Chinese into single characters
+    page.add_init_script("""Intl.Segmenter = class {
+        segment(text) { return [...text].map(segment => ({ segment })); }
+    }""")
+    with page.expect_response("**/words.txt") as got:
+        page.reload()
+    got.value.finished()
+    page.wait_for_function("words.size > 0")
+    text = f"台灣的半導{VS}體產業，<b>畫蛇</b>添足。研究生命的起源𠮷了"
+    plain = re.sub(f"<.*?>|{VS}", "", text)
+    html = tmp_path / "words.html"
+    html.write_text(f"<h1>詞</h1><p id=p>{text}</p>", "utf-8")
+    upload(page, html)
+    preview = page.locator("#selectedPreview")
+    for word in ("台灣", "半導體", "產業", "畫蛇添足", "研究", "生命", "的"):
+        start = plain.rindex(word) if word == "的" else plain.index(word)
+        for i in range(start, start + len(word)):
+            at = i + (2 if i > plain.index("導") else 0)  # the code is two UTF-16 units
+            page.touchscreen.tap(*point(page, "#p", at))
+            expect(preview).to_have_text(word)
+    assert page.problems == []

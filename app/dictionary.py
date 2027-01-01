@@ -5,6 +5,7 @@ CC-CEDICT ships with the app (cedict.txt.gz) and gives English.
 """
 import asyncio
 import gzip
+import hashlib
 import logging
 import os
 import re
@@ -81,6 +82,14 @@ def _cedict():
                 word, _, rest = line.rstrip().partition(" ")
                 words.setdefault(word, []).append(rest)
     return words
+
+
+@lru_cache(maxsize=1)
+def word_list():
+    """(gzipped words of two or more characters, one per line; a tag for this version)."""
+    words = sorted(word for word in _cedict() if re.fullmatch(f"{HAN}{{2,}}", word))
+    data = gzip.compress("\n".join(words).encode(), mtime=0)
+    return data, hashlib.sha256(data).hexdigest()[:16]
 
 
 def cedict(word):

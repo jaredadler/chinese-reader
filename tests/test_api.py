@@ -137,5 +137,13 @@ def test_security_headers(client, path):
     assert "access-control-allow-origin" not in res.headers
 
 
+def test_word_list(client):
+    res = client.get("/words.txt")
+    words = res.text.split("\n")
+    assert {"銀行", "半導體", "畫蛇添足"} <= set(words) and min(map(len, words)) == 2
+    again = client.get("/words.txt", headers={"If-None-Match": res.headers["etag"]})
+    assert again.status_code == 304 and not again.content
+
+
 def test_iframe_never_allows_scripts(client):
     assert 'sandbox="allow-same-origin"' in client.get("/").text
