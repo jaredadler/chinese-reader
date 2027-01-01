@@ -118,6 +118,10 @@ for role in roles/run.sourceDeveloper roles/serviceusage.serviceUsageConsumer; d
     --member=serviceAccount:$CI --role=$role --condition=None
 done
 gcloud iam service-accounts delete $CI
+BUILD=zhuyin-reader-build@$PROJECT_ID.iam.gserviceaccount.com
+gcloud projects remove-iam-policy-binding $PROJECT_ID \
+  --member=serviceAccount:$BUILD --role=roles/run.builder --condition=None
+gcloud iam service-accounts delete $BUILD
 gcloud iam workload-identity-pools delete zhuyin-reader-github --location=global
 ```
 
@@ -128,7 +132,7 @@ App images stay in the `cloud-run-source-deploy` repository in Artifact Registry
 Optional. Every push to `main` that passes the tests can deploy itself. This works from a public repo: GitHub signs in to Google with short-lived logins (Workload Identity Federation), so there is no key to store. Until you turn it on, the deploy job is skipped.
 
 1. Deploy by hand first, as above, and check that you can sign in.
-2. Run `./setup-ci.sh OWNER/REPO` with your own GitHub repo. It creates a service account that can deploy the app, and accepts logins only from that repo's `main` branch.
+2. Run `./setup-ci.sh OWNER/REPO` with your own GitHub repo. It creates one service account that can deploy the app and another that only builds it, and accepts logins only from that repo's `main` branch.
 3. Follow the steps it prints to add three secrets and a variable on GitHub.
 
 Good to know:
