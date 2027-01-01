@@ -178,6 +178,7 @@ def test_reading_flow(page):
     expect(mark).to_have_text(f"銀行{VS}")
     expect(page.locator("#noteCount")).to_have_text("1")
 
+    page.press_button(page.locator("[data-tab=notesPane]"))
     with page.expect_download() as download:
         page.press_button(page.get_by_role("button", name="Export notes"))
     exported = Path(download.value.path()).read_text("utf-8")
@@ -185,13 +186,13 @@ def test_reading_flow(page):
     assert "[Explain 英]\n" in exported
     assert VS not in exported
 
-    page.press_button(page.locator("[data-tab=notesPane]"))
     page.press_button(page.locator("#notesPane").get_by_role("button", name="Delete"))
+    expect(page.get_by_role("button", name="Export notes")).to_be_disabled()
     expect(page.locator("#noteCount")).to_have_text("0")
     expect(mark).to_have_count(0)
 
     if page.is_phone:
-        page.press_button(page.get_by_role("button", name="Open articles"))
+        page.press_button(page.get_by_role("button", name="Open sidebar"))
     page.press_button(page.get_by_role("button", name='Delete "銀行的長假"'))
     expect(page.locator("#articleList")).to_contain_text("No articles yet")
     expect(article.locator("#first")).to_have_count(0)
@@ -316,7 +317,7 @@ def test_panel_toggle(page):
     closer = page.get_by_role("button", name="Close panel")
     if page.is_phone:  # starts closed, with its tabs at the bottom edge
         expect(answer).to_be_hidden()
-        row = page.locator(".tabs").bounding_box()
+        row = page.locator("#panel .tabs").bounding_box()
         assert round(row["y"] + row["height"]) == page.viewport_size["height"]
         # The action bar stays clear of them
         select_bank(page)
@@ -349,8 +350,8 @@ def test_panel_toggle(page):
 def test_library(page, tmp_path):
     page.on("dialog", lambda d: d.accept())
     items, current = page.locator("#articleList li"), page.locator("#articleList [aria-current]")
-    opener = page.get_by_role("button", name="Open articles")
-    closer = page.get_by_role("button", name="Close articles")
+    opener = page.get_by_role("button", name="Open sidebar")
+    closer = page.get_by_role("button", name="Close sidebar")
     expect(items).to_have_text("No articles yet. Upload an .html file to start.")  # open when empty
     with page.expect_file_chooser():
         page.press_button(page.get_by_role("button", name="Upload article"))
@@ -366,13 +367,15 @@ def test_library(page, tmp_path):
 
     if page.is_phone:  # drops down over the article, and closes once one is chosen
         expect(items.first).to_be_hidden()
-        expect(opener).to_contain_text("很長的標題")
+        title = page.locator("#currentTitle")
+        expect(title).to_contain_text("很長的標題")
         height = page.locator("#viewer").bounding_box()["height"]
         page.press_button(opener)
         assert page.locator("#viewer").bounding_box()["height"] == height
+        expect(title).to_be_hidden()
         page.touchscreen.tap(200, page.viewport_size["height"] - 100)  # outside
         expect(items.first).to_be_hidden()
-        page.press_button(opener)
+        page.press_button(title)  # the title opens the list too
     page.press_button(items.nth(1).locator(".title"))
     expect(article.locator("#first")).to_be_visible()
     expect(current).to_contain_text("銀行的長假")
@@ -385,11 +388,27 @@ def test_library(page, tmp_path):
     expect(items).to_have_count(1)
     expect(article.locator("#first")).to_be_visible()
 
+    # The other tab has the view options, and leaves the panel's tabs alone
+    page.press_button(page.locator("[data-tab=viewPane]"))
+    expect(items.first).to_be_hidden()
+    expect(page.locator("#aiPane")).to_be_visible(visible=not page.is_phone)
+    page.get_by_label("Color").select_option("dark")
+    page.get_by_label("Size").fill("30")
+    look = article.locator("body").evaluate("b => [getComputedStyle(b).backgroundColor, getComputedStyle(b).fontSize]")
+    assert look == ["rgb(21, 22, 24)", "40px"]
+    page.press_button(page.locator("[data-tab=articlesPane]"))
+    expect(items.first).to_be_visible()
+
     page.press_button(closer)
     expect(items.first).to_be_hidden()
     assert_fits(page)
     page.press_button(opener)
     expect(items.first).to_be_visible()
+
+    # Messages go away by themselves
+    page.evaluate("status('Something went wrong.')")
+    expect(page.locator("#status")).to_be_visible()
+    expect(page.locator("#status")).to_have_text("", timeout=8000)
     assert page.problems == []
 
 
@@ -400,8 +419,14 @@ def test_vertical_text(page, tmp_path):
     long.write_text(style + "<h1>長文</h1>" + "".join(
         f"<p id=p{i}>{'他在銀行工作了十年，終於決定休一個長假。' * 8}</p>" for i in range(40)), "utf-8")
     article = upload(page, long)
-    button = page.get_by_role("button", name="直排")
+    button = page.locator("#verticalBtn")
     view = page.locator("#viewer")
+
+    def switch():
+        page.press_button(page.locator("[data-tab=viewPane]"))
+        page.press_button(button)
+        if page.is_phone:
+            page.press_button(page.get_by_role("button", name="Close sidebar"))
 
     def state():
         return page.evaluate("""() => {
@@ -418,7 +443,7 @@ def test_vertical_text(page, tmp_path):
         }""", selector)
 
     assert state() == {"x": 0, "y": 0, "wide": False, "tall": True}
-    page.press_button(button)
+    switch()
     expect(button).to_have_attribute("aria-pressed", "true")
     assert state() == {"x": 0, "y": 0, "wide": True, "tall": False}  # starts at the right
     assert_fits(page)
@@ -463,11 +488,11 @@ def test_vertical_text(page, tmp_path):
         w.scrollBy(r.right - r.width / 2 - w.innerWidth, 0);
     }""")
     assert abs(offset("#p20") - 0.5) < 0.05
-    page.press_button(button)
+    switch()
     expect(button).to_have_attribute("aria-pressed", "false")
     assert state()["y"] > 0 and not state()["wide"]
     assert abs(offset("#p20") - 0.5) < 0.05
-    page.press_button(button)
+    switch()
     expect(button).to_have_attribute("aria-pressed", "true")
     assert abs(offset("#p20") - 0.5) < 0.05
 
