@@ -250,3 +250,39 @@ def test_no_copy_button_on_desktop(page):
     select_bank(page)
     expect(page.locator("#actionBar")).to_be_visible()
     expect(page.locator("#copyBtn")).to_be_hidden()
+
+
+@pytest.mark.parametrize("page", ["phone"], indirect=True)
+def test_tap_selects_whole_words(page, tmp_path):
+    # Chrome on Android splits Chinese into single characters
+    page.add_init_script("""Intl.Segmenter = class {
+        segment(text) { return [...text].map(segment => ({ segment })); }
+    }""")
+    page.reload()
+    text = f"台灣的半導{VS}體產業，<b>畫蛇</b>添足。研究生命的起源𠮷了"
+    plain = re.sub(f"<.*?>|{VS}", "", text)
+    html = tmp_path / "words.html"
+    html.write_text(f"<h1>詞</h1><p id=p>{text}</p><div id=d>他在銀行工作</div>", "utf-8")
+    with page.expect_response("**/api/words") as reply:
+        upload(page, html)
+    assert reply.value.ok
+    while not page.evaluate("wordLengths.size"):
+        page.wait_for_timeout(50)
+    preview = page.locator("#selectedPreview")
+    for word in ("台灣", "半導體", "產業", "畫蛇添足", "研究", "生命", "的"):
+        start = plain.rindex(word) if word == "的" else plain.index(word)
+        for i in range(start, start + len(word)):
+            at = i + (2 if i > plain.index("導") else 0)  # the code is two UTF-16 units
+            page.touchscreen.tap(*point(page, "#p", at))
+            expect(preview).to_have_text(word)
+
+    # Also outside a paragraph, and inside a highlight
+    for _ in range(2):
+        page.touchscreen.tap(*point(page, "#d", 3))
+        expect(preview).to_have_text("銀行")
+        if page.locator("#noteCount").inner_text() == "0":
+            page.press_button(page.get_by_role("button", name="Highlight", exact=True))
+            expect(page.locator("#noteCount")).to_have_text("1")
+            deselect(page)
+            page.evaluate("selection = null; document.getElementById('selectedPreview').textContent = ''")
+    assert page.problems == []

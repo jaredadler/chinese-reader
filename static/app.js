@@ -151,7 +151,10 @@ function clearSelection() {
 
 function bindSelection() {
   const doc = viewer.contentDocument;
-  if (touch) return bindTouch(doc);
+  if (touch) {
+    loadWords(doc).catch(() => {});
+    return bindTouch(doc);
+  }
   let timer;
   doc.addEventListener("selectionchange", () => {
     clearTimeout(timer);
@@ -193,6 +196,30 @@ function choose(doc, range, text) {
 // A long press normally starts the phone's own selection, whose toolbar and search
 // panel cover ours. So on touch screens the article is not selectable and we do it
 // here: tap for a word, hold and slide for a passage.
+//
+// The server splits the article into words, because Chrome on Android splits Chinese
+// into single characters. Until its answer arrives the browser's splitter is used.
+let wordLengths = new Map();   // block -> the length of each of its words, in characters
+const blockOf = node =>
+  node.parentElement.closest(BLOCKS) || node.parentElement.closest(":not(mark.user-hl)");
+function unitsIn(block) {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const all = [];
+  while (walker.nextNode()) all.push(...units(walker.currentNode));
+  return all;
+}
+async function loadWords(doc) {
+  wordLengths = new Map();
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const found = new Set();
+  while (walker.nextNode())
+    if (/\p{Script=Han}/u.test(walker.currentNode.data)) found.add(blockOf(walker.currentNode));
+  const blocks = [...found];
+  const texts = blocks.map(b => unitsIn(b).map(u => u.char).join(""));
+  const lengths = await (await api("/api/words", json("POST", { texts }))).json();
+  if (doc === viewer.contentDocument)
+    wordLengths = new Map(blocks.map((b, i) => [b, lengths[i]]));
+}
 const segmenter = window.Intl?.Segmenter && new Intl.Segmenter("zh-Hant", { granularity: "word" });
 
 // The characters of a text node, each with any invisible reading codes after it
@@ -225,18 +252,17 @@ function unitAt(doc, x, y, near) {
 
 // The word around a character, or null for punctuation and spaces
 function wordAround(doc, unit) {
-  const block = unit.node.parentElement.closest(BLOCKS) || unit.node.parentElement;
-  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-  const all = [];
-  while (walker.nextNode()) all.push(...units(walker.currentNode));
-  const index = all.findIndex(u => u.node === unit.node && u.start === unit.start);
   if (!/[\p{L}\p{N}]/u.test(unit.char)) return null;
-  if (!segmenter) return rangeOver(doc, unit, unit);
+  const block = blockOf(unit.node);
+  const all = unitsIn(block);
+  const index = all.findIndex(u => u.node === unit.node && u.start === unit.start);
+  const lengths = wordLengths.get(block) || (segmenter
+    ? [...segmenter.segment(all.map(u => u.char).join(""))].map(s => [...s.segment].length)
+    : all.map(() => 1));
   let pos = 0;
-  for (const { segment } of segmenter.segment(all.map(u => u.char).join(""))) {
-    const next = pos + [...segment].length;
-    if (index < next) return rangeOver(doc, all[pos], all[next - 1]);
-    pos = next;
+  for (const length of lengths) {
+    if (index < pos + length) return rangeOver(doc, all[pos], all[pos + length - 1]);
+    pos += length;
   }
   return null;
 }

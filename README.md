@@ -152,11 +152,14 @@ Good to know:
   curl -fL -o app/cedict.txt.gz https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz
   ```
 
+To select whole words on a phone, your server splits the article with [jieba](https://github.com/fxsjy/jieba) (MIT), using its larger dictionary (`app/jieba.txt.gz`) and the words in CC-CEDICT.
+
 ## Code
 
 - `app/main.py`: routes, validation and security headers
 - `app/storage.py`: local and Google Cloud storage
 - `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
+- `app/words.py`: splitting text into words
 - `app/ai.py`: prompts and Gemini streaming
 - `static/`: the page, in plain HTML, CSS and JavaScript
 

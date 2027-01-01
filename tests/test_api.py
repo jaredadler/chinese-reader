@@ -1,10 +1,11 @@
+import marshal
 import uuid
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import main, words
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "article.html").read_bytes()
 CSRF = {"X-Requested-With": "XMLHttpRequest"}
@@ -120,7 +121,7 @@ def test_bad_explain(client, bad):
 @pytest.mark.parametrize("method, path", [
     ("POST", "/api/articles"), ("DELETE", f"/api/articles/{uuid.uuid4()}"),
     ("PUT", f"/api/notes/{uuid.uuid4()}"), ("DELETE", f"/api/notes/{uuid.uuid4()}"),
-    ("POST", "/api/explain"),
+    ("POST", "/api/explain"), ("POST", "/api/words"),
 ])
 def test_csrf_header_required(client, method, path):
     del client.headers["X-Requested-With"]
@@ -135,6 +136,27 @@ def test_security_headers(client, path):
     assert "script-src 'self'" in res.headers["content-security-policy"]
     assert res.headers["x-content-type-options"] == "nosniff"
     assert "access-control-allow-origin" not in res.headers
+
+
+def test_words(client):
+    def split(*texts):
+        res = client.post("/api/words", json={"texts": texts})
+        assert res.status_code == 200
+        return res.json()
+
+    assert split("台灣的半導體產業，\n畫蛇添足", "", "𠮷〇 ab銀行") == [
+        [2, 1, 3, 2, 1, 1, 4], [], [1, 1, 1, 2, 2]]
+    for text in ("他在 ABC-12 銀行，3.5%\r\n𠮷野家〇〇\t…", "研究生命的起源" * 50):
+        assert sum(split(text)[0]) == len(text)
+
+
+def test_saved_words_match(tmp_path, monkeypatch):
+    saved = tmp_path / "words.bin"
+    built = words._build()
+    saved.write_bytes(marshal.dumps((built.FREQ, built.total)))
+    monkeypatch.setattr(words, "SAVED", saved)
+    monkeypatch.setattr(words, "_tokenizer", None)
+    assert words.split("行政院長研究生命的起源") == ["行政院長", "研究", "生命", "的", "起源"]
 
 
 def test_iframe_never_allows_scripts(client):

@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import ai, dictionary, storage
+from . import ai, dictionary, storage, words
 
 MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
 CSP = (
@@ -217,6 +217,17 @@ async def explain(body: Explain):
             yield piece
 
     return StreamingResponse(reply(), media_type="text/plain; charset=utf-8")
+
+
+# ---------- words ----------
+class Texts(BaseModel):
+    texts: list[str] = Field(max_length=100_000)
+
+
+@app.post("/api/words")
+def split_words(body: Texts):
+    """The length of each word, in characters, for each text."""
+    return [[len(word) for word in words.split(text)] for text in body.texts]
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True))
