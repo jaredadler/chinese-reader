@@ -20,16 +20,16 @@
       <option value="dark">Dark</option>
     </select>
     <button id="exportBtn" type="button">Export notes</button>
-    <button id="panelBtn" type="button">Panel</button>
     <span id="status" role="status"></span>
   </header>
 
   <main class="workspace">
     <iframe id="viewer" title="Article" sandbox="allow-same-origin"></iframe>
-    <aside class="sidebar">
+    <aside class="sidebar" id="panel">
       <nav class="tabs">
         <button type="button" class="active" data-tab="aiPane">Answer</button>
         <button type="button" data-tab="notesPane">Highlights (<span id="noteCount">0</span>)</button>
+        <button type="button" id="panelBtn" aria-controls="panel" aria-expanded="true" aria-label="Close panel" title="Close panel"></button>
       </nav>
       <div id="aiPane" class="pane">
         <div class="box" id="selectedPreview">Select text in the article.</div>

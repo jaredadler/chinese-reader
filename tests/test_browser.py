@@ -173,8 +173,6 @@ def test_reading_flow(page):
     assert "## 銀行\n- Source: 銀行的長假" in exported and "This is a test reply." in exported
     assert VS not in exported
 
-    if not page.locator(".sidebar").is_visible():
-        page.press_button(page.get_by_role("button", name="Panel"))
     page.press_button(page.locator("[data-tab=notesPane]"))
     page.press_button(page.locator("#notesPane").get_by_role("button", name="Delete"))
     expect(page.locator("#noteCount")).to_have_text("0")
@@ -285,4 +283,39 @@ def test_tap_selects_whole_words(page, tmp_path):
             expect(page.locator("#noteCount")).to_have_text("1")
             deselect(page)
             page.evaluate("selection = null; document.getElementById('selectedPreview').textContent = ''")
+    assert page.problems == []
+
+
+def test_panel_toggle(page):
+    upload(page)
+    answer, notes = page.locator("#aiPane"), page.locator("#notesPane")
+    opener = page.get_by_role("button", name="Open panel")
+    closer = page.get_by_role("button", name="Close panel")
+    if page.is_phone:  # starts closed, with its tabs at the bottom edge
+        expect(answer).to_be_hidden()
+        row = page.locator(".tabs").bounding_box()
+        assert round(row["y"] + row["height"]) == page.viewport_size["height"]
+        # The action bar stays clear of them
+        select_bank(page)
+        bar = page.locator("#actionBar").bounding_box()
+        assert bar["y"] + bar["height"] <= row["y"]
+        deselect(page)
+        # A tab opens the panel on that tab
+        page.press_button(page.locator("[data-tab=notesPane]"))
+        expect(notes).to_be_visible()
+        page.press_button(page.locator("[data-tab=aiPane]"))
+    expect(answer).to_be_visible()
+    width = page.locator("#viewer").bounding_box()["width"]
+    page.press_button(closer)
+    expect(answer).to_be_hidden()
+    if not page.is_phone:  # the article gets the space
+        assert page.locator("#viewer").bounding_box()["width"] > width + 300
+    page.press_button(opener)
+    expect(answer).to_be_visible()
+
+    # An answer opens it too
+    page.press_button(closer)
+    select_bank(page)
+    page.press_button(page.get_by_role("button", name="Define"))
+    expect(answer).to_contain_text("bank")
     assert page.problems == []

@@ -128,15 +128,23 @@ function styleArticle() {
 }
 $("sizeRange").oninput = styleArticle;
 $("themeSelect").onchange = e => { document.body.dataset.theme = e.target.value; styleArticle(); };
-$("panelBtn").onclick = () => document.body.classList.toggle("no-panel");
+
+// Closing leaves the tab row (or on wide screens just the arrow) at the edge
+function setPanel(open) {
+  document.body.classList.toggle("no-panel", !open);
+  const button = $("panelBtn");
+  button.ariaExpanded = open;
+  button.ariaLabel = button.title = open ? "Close panel" : "Open panel";
+}
+$("panelBtn").onclick = () => setPanel(document.body.classList.contains("no-panel"));
 
 function showPane(id) {
-  document.body.classList.remove("no-panel");
-  document.querySelectorAll(".tabs button").forEach(b =>
+  setPanel(true);
+  document.querySelectorAll("[data-tab]").forEach(b =>
     b.classList.toggle("active", b.dataset.tab === id));
   document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== id);
 }
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showPane(b.dataset.tab));
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showPane(b.dataset.tab));
 
 // ---------- selection ----------
 const BLOCKS = "p, li, blockquote, figcaption, h1, h2, h3, h4";
@@ -473,7 +481,7 @@ $("exportBtn").onclick = () => {
 
 // ---------- start ----------
 guard(async () => {
-  if (narrow.matches) document.body.classList.add("no-panel");
+  if (narrow.matches) setPanel(false);
   notes = await (await api("/api/notes")).json();
   notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   renderNotes();
