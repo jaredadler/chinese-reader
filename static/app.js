@@ -6,6 +6,7 @@ const touch = matchMedia("(pointer: coarse)").matches;  // finger is the main po
 
 let articles = [];
 let notes = [];
+let vertical = false;      // columns read from right to left, instead of lines
 let articleId = "";        // the article on screen, once it has loaded
 let chosenId = "";         // the article marked in the list
 let selection = null;      // { text, context, start, end, noteId?, answers }
@@ -94,6 +95,7 @@ async function openArticle(id) {
     articleId = id;
     styleArticle();
     bindSelection();
+    bindScrolling(viewer.contentDocument);
     notes.filter(n => n.articleId === id).forEach(paint);
     status("");
   };
@@ -139,14 +141,68 @@ function styleArticle() {
       color:${css.getPropertyValue("--fg")} !important; }
     body { font-size:${$("sizeRange").value}pt !important; max-width:34em !important;
       margin:0 auto !important; padding:1em 1em 5em !important; line-height:1.9 !important; }
-    p, li { text-align:left !important; }
+    p, li { text-align:start !important; }
     img { max-width:100% !important; height:auto; }
+    ${vertical ? `
+    html, body { writing-mode:vertical-rl !important; width:auto !important; height:auto !important;
+      max-width:none !important; max-height:none !important; }
+    html { overscroll-behavior:none; }   /* a swipe past the end is not "back" */
+    body { padding:1em 1em 72px !important; }   /* the action bar fits below the columns */
+    img { max-width:90vw !important; max-height:calc(100vh - 110px) !important; width:auto; }` : ""}
     mark.user-hl { background:${css.getPropertyValue("--hl")}; color:inherit; border-radius:3px; }
     ${touch ? `
     html { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
     ::highlight(reader-selection) { background:${css.getPropertyValue("--accent")}; color:#fff; }` : ""}`;
 }
 $("sizeRange").oninput = styleArticle;
+
+// Switching between lines and columns keeps your place: the paragraph at the reading
+// edge (the top, or the right in columns) and how far into it you were
+function setVertical(on) {
+  const doc = viewer.contentDocument, win = viewer.contentWindow;
+  const started = win.scrollX || win.scrollY;
+  const edges = block => {   // distance from the reading edge to the block's start, and its length
+    const r = block.getBoundingClientRect();
+    return vertical ? [win.innerWidth - r.right, r.width] : [r.top, r.height];
+  };
+  const block = started && [...doc.querySelectorAll(BLOCKS)].find(b => {
+    const [start, length] = edges(b);
+    return length && start + length > 0;
+  });
+  const [start, length] = block ? edges(block) : [];
+  const part = Math.max(0, -start / length);
+
+  vertical = on;
+  $("verticalBtn").ariaPressed = on;
+  styleArticle();
+  if (!block) return;
+  const [newStart, newLength] = edges(block);
+  const by = newStart + part * newLength;
+  win.scrollBy(vertical ? { left: -by, behavior: "instant" } : { top: by, behavior: "instant" });
+}
+$("verticalBtn").onclick = () => {
+  setVertical(!vertical);
+  try { localStorage.setItem("vertical", vertical ? "1" : ""); } catch {}
+};
+
+// Columns scroll sideways, so make the wheel and the paging keys do that
+function bindScrolling(doc) {
+  const win = doc.defaultView;
+  const forward = (px, behavior) => win.scrollBy({ left: -px, behavior });
+  doc.addEventListener("wheel", e => {
+    if (!vertical || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    forward(e.deltaY * [1, 40, win.innerWidth][e.deltaMode], "instant");
+  }, { passive: false });
+  doc.addEventListener("keydown", e => {
+    if (!vertical || e.ctrlKey || e.altKey || e.metaKey) return;
+    const page = win.innerWidth * 0.9, all = doc.documentElement.scrollWidth;
+    const px = { PageDown: page, PageUp: -page, " ": e.shiftKey ? -page : page, Home: -all, End: all }[e.key];
+    if (!px) return;
+    e.preventDefault();
+    forward(px, "smooth");
+  });
+}
 $("themeSelect").onchange = e => { document.body.dataset.theme = e.target.value; styleArticle(); };
 
 // The articles and the panel each have an arrow that stays at the edge when closed
@@ -277,9 +333,9 @@ function unitAt(doc, x, y, near) {
   const i = all.findIndex(u => offset < u.end);
   // The caret goes to the nearer edge, so the finger may be on the character before it
   const options = [all[i < 0 ? all.length - 1 : i], all[i - 1]].filter(Boolean);
-  const slack = 8;
+  const [slackX, slackY] = vertical ? [8, 0] : [0, 8];   // the gap between lines counts too
   const hit = options.find(u => [...rangeOver(doc, u, u).getClientRects()].some(r =>
-    x >= r.left && x <= r.right && y >= r.top - slack && y <= r.bottom + slack));
+    x >= r.left - slackX && x <= r.right + slackX && y >= r.top - slackY && y <= r.bottom + slackY));
   return hit || (near ? options[0] : null);
 }
 
@@ -521,6 +577,7 @@ guard(async () => {
   notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   renderNotes();
   let last = "";
+  try { setVertical(!!localStorage.getItem("vertical")); } catch {}
   try { last = localStorage.getItem("lastArticle") || ""; } catch {}
   await loadArticles();
   if (!articles.length) setLibrary(true);

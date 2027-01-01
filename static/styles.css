@@ -9,6 +9,7 @@ body { margin:0; height:100vh; height:100dvh; overflow:hidden; display:flex; fle
   background:var(--panel); border-bottom:1px solid var(--border); }
 button, select { font:inherit; padding:5px 10px; border:1px solid var(--border);
   border-radius:6px; background:var(--bg); color:var(--fg); cursor:pointer; }
+[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:var(--bg); }
 .workspace { flex:1; min-height:0; display:grid; grid-template-rows:minmax(0,1fr);
   grid-template-columns:var(--left, 240px) minmax(0,1fr) var(--right, 360px); }
 .no-library { --left:40px; }
@@ -69,6 +70,8 @@ iframe { width:100%; height:100%; border:0; }
   .library-body { position:absolute; top:100%; left:0; right:0; max-height:60vh; max-height:60dvh; padding-top:12px;
     background:var(--panel); border-bottom:1px solid var(--border); box-shadow:0 8px 14px rgba(0,0,0,.25); }
   body:not(.no-library) #backdrop { display:block; position:fixed; inset:0; z-index:15; background:rgba(0,0,0,.3); }
+  .topbar { gap:6px; }
+  .topbar .wide { display:none; }
   #sizeRange { width:80px; }
   .no-panel [data-tab] { display:block; }
   .no-panel .tabs button.active { border-bottom-color:transparent; color:inherit; }
@@ -77,5 +80,8 @@ iframe { width:100%; height:100%; border:0; }
   .no-panel #panelBtn::after { rotate:-45deg; }
   .no-panel .actionbar { bottom:52px; }  /* clear of the tab row */
   .sidebar { border-left:0; border-top:1px solid var(--border); }
-  .actionbar { width:max-content; max-width:calc(100vw - 16px); flex-wrap:wrap; justify-content:center; }
+  .actionbar { width:max-content; max-width:calc(100vw - 16px); flex-wrap:wrap; justify-content:center; gap:4px; }
+  .actionbar button { padding:5px 8px; }
+  .joined > span { padding:0 6px; }
+  .joined button { padding:5px 10px; }
 }
