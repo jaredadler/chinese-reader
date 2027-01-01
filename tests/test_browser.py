@@ -391,3 +391,88 @@ def test_library(page, tmp_path):
     page.press_button(opener)
     expect(items.first).to_be_visible()
     assert page.problems == []
+
+
+def test_vertical_text(page, tmp_path):
+    long = tmp_path / "long.html"
+    # Name a font: WenQuanYi, which Playwright installs, piles vertical text up in one spot
+    style = "<style>body { font-family:'Noto Sans CJK TC' }</style>"
+    long.write_text(style + "<h1>長文</h1>" + "".join(
+        f"<p id=p{i}>{'他在銀行工作了十年，終於決定休一個長假。' * 8}</p>" for i in range(40)), "utf-8")
+    article = upload(page, long)
+    button = page.get_by_role("button", name="直排")
+    view = page.locator("#viewer")
+
+    def state():
+        return page.evaluate("""() => {
+            const w = document.getElementById("viewer").contentWindow, e = w.document.documentElement;
+            return { x: w.scrollX, y: w.scrollY, wide: e.scrollWidth > w.innerWidth, tall: e.scrollHeight > w.innerHeight };
+        }""")
+
+    def offset(selector):
+        """How far the start of a paragraph is past the reading edge, in paragraph lengths."""
+        return page.evaluate("""selector => {
+            const w = document.getElementById("viewer").contentWindow;
+            const r = w.document.querySelector(selector).getBoundingClientRect();
+            return vertical ? (r.right - w.innerWidth) / r.width : -r.top / r.height;
+        }""", selector)
+
+    assert state() == {"x": 0, "y": 0, "wide": False, "tall": True}
+    page.press_button(button)
+    expect(button).to_have_attribute("aria-pressed", "true")
+    assert state() == {"x": 0, "y": 0, "wide": True, "tall": False}  # starts at the right
+    assert_fits(page)
+    first = [point(page, "#p0", i) for i in (0, 1)]
+    assert abs(first[0][0] - first[1][0]) < 2 and first[1][1] > first[0][1]  # downwards
+
+    # Selecting and highlighting work in columns, and the action bar covers no text
+    if page.is_phone:
+        page.wait_for_timeout(300)
+        page.touchscreen.tap(*point(page, "#p0", 3))
+        expect(page.locator("#selectedPreview")).to_have_text(re.compile("^銀行?$"))
+        finger(page, point(page, "#p0", 2), point(page, "#p0", 5), hold=500)
+    else:
+        select(page, "#p0", 2, 6)
+    expect(page.locator("#selectedPreview")).to_have_text("銀行工作")
+    bar = page.locator("#actionBar").bounding_box()
+    lowest = max(point(page, "#p0", i)[1] for i in range(60))
+    assert lowest + 12 < bar["y"]
+    page.press_button(page.get_by_role("button", name="Highlight", exact=True))
+    expect(article.locator("mark.user-hl")).to_have_text("銀行工作")
+
+    # Scrolling forward moves left
+    box = view.bounding_box()
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    if page.is_phone:
+        finger(page, middle, (middle[0] + 60, middle[1]), (middle[0] + 150, middle[1]), hold=20)
+    else:
+        page.mouse.move(*middle)
+        page.mouse.wheel(0, 300)
+    page.wait_for_timeout(300)
+    assert state()["x"] < -50
+    for _ in range(50):  # a swipe coasts, and a tap meanwhile would only stop it
+        before = state()["x"]
+        page.wait_for_timeout(150)
+        if state()["x"] == before:
+            break
+
+    # Switching keeps your place, both ways
+    page.evaluate("""() => {
+        const w = document.getElementById("viewer").contentWindow;
+        const r = w.document.querySelector("#p20").getBoundingClientRect();
+        w.scrollBy(r.right - r.width / 2 - w.innerWidth, 0);
+    }""")
+    assert abs(offset("#p20") - 0.5) < 0.05
+    page.press_button(button)
+    expect(button).to_have_attribute("aria-pressed", "false")
+    assert state()["y"] > 0 and not state()["wide"]
+    assert abs(offset("#p20") - 0.5) < 0.05
+    page.press_button(button)
+    expect(button).to_have_attribute("aria-pressed", "true")
+    assert abs(offset("#p20") - 0.5) < 0.05
+
+    page.reload()  # remembered
+    expect(article.locator("#p0")).to_be_visible()
+    expect(button).to_have_attribute("aria-pressed", "true")
+    assert state()["wide"]
+    assert page.problems == []
