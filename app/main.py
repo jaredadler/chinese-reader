@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import ai, storage
+from . import ai, dictionary, storage
 
 MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
 CSP = (
@@ -186,16 +186,25 @@ def delete_note(note_id: uuid.UUID):
     return {}
 
 
-# ---------- AI ----------
+# ---------- dictionary and AI ----------
+AI_LABEL = "AI answer (no dictionary entry found)\n\n"
+
+
 class Explain(BaseModel):
-    action: Literal["define", "simple_zh", "english"]
+    action: Literal["define", "explain", "simple_zh", "english"]
     text: str = Field(min_length=1, max_length=1000)
     context: str = Field("", max_length=4000)
 
 
 @app.post("/api/explain")
 async def explain(body: Explain):
-    pieces = ai.explain(body.action, body.text, body.context)
+    action, label = body.action, ""
+    if action == "define":
+        entry = await dictionary.define(body.text)
+        if entry:
+            return Response(entry, media_type="text/plain; charset=utf-8")
+        action, label = "explain", AI_LABEL
+    pieces = ai.explain(action, body.text, body.context)
     try:
         # Wait for the first piece, so an early failure is a real error status
         first = await anext(pieces)
@@ -203,7 +212,7 @@ async def explain(body: Explain):
         raise HTTPException(502, str(err)) from None
 
     async def reply():
-        yield first
+        yield label + first
         async for piece in pieces:
             yield piece
 

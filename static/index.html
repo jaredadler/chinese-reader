@@ -28,19 +28,20 @@
     <iframe id="viewer" title="Article" sandbox="allow-same-origin"></iframe>
     <aside class="sidebar">
       <nav class="tabs">
-        <button type="button" class="active" data-tab="aiPane">AI</button>
+        <button type="button" class="active" data-tab="aiPane">Answer</button>
         <button type="button" data-tab="notesPane">Highlights (<span id="noteCount">0</span>)</button>
       </nav>
       <div id="aiPane" class="pane">
         <div class="box" id="selectedPreview">Select text in the article.</div>
-        <div class="box" id="aiOutput">AI response will appear here.</div>
+        <div class="box" id="aiOutput">The answer will appear here.</div>
       </div>
       <div id="notesPane" class="pane" hidden></div>
     </aside>
   </main>
 
   <div class="actionbar" id="actionBar" hidden>
-    <button type="button" data-action="define">Define</button>
+    <button type="button" data-action="define" title="Look up in the dictionary">Define</button>
+    <button type="button" data-action="explain" title="Ask AI what it means here">Explain</button>
     <button type="button" data-action="simple_zh">簡白中文</button>
     <button type="button" data-action="english">English</button>
     <button type="button" id="highlightBtn">Highlight</button>

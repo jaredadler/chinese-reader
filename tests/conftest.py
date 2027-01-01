@@ -5,3 +5,4 @@ import tempfile
 os.environ["STORAGE"] = "local"
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="zhuyin-test-")
 os.environ["FAKE_AI"] = "1"
+os.environ["MOEDICT"] = "off"

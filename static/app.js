@@ -140,7 +140,7 @@ function clearSelection() {
   selection = null;
   $("actionBar").hidden = true;
   $("selectedPreview").textContent = "Select text in the article.";
-  $("aiOutput").textContent = "AI response will appear here.";
+  $("aiOutput").textContent = "The answer will appear here.";
 }
 
 // selectionchange covers both mouse and touch (long press, drag handles)
@@ -177,13 +177,13 @@ function readSelection(doc) {
   controller?.abort();
   selection = { text, context: block ? clean(block.textContent) : text, start, end, aiNote: "" };
   $("selectedPreview").textContent = text;
-  $("aiOutput").textContent = "AI response will appear here.";
+  $("aiOutput").textContent = "The answer will appear here.";
 }
 
 // Tapping the action bar must not drop the selection first
 $("actionBar").onpointerdown = e => e.preventDefault();
 
-// ---------- AI ----------
+// ---------- dictionary and AI ----------
 async function explain(action) {
   const target = selection;
   if (!target) return;

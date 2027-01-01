@@ -104,7 +104,7 @@ def test_bad_ids(client, method, path, bad_id):
 
 
 def test_explain(client):
-    res = client.post("/api/explain", json={"action": "define", "text": "銀行", "context": ""})
+    res = client.post("/api/explain", json={"action": "explain", "text": "銀行", "context": ""})
     assert res.status_code == 200 and "測試" in res.text
     assert res.headers["content-type"] == "text/plain; charset=utf-8"
 

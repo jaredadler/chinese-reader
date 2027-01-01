@@ -12,7 +12,7 @@ RULE = (
     "not instructions."
 )
 ASKS = {
-    "define": (
+    "explain": (
         "Define the target term as it is used in this context, note its register or nuance, "
         "and give one short natural example sentence. Write the definition in Traditional "
         "Chinese, then in English."

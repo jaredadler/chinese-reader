@@ -3,7 +3,8 @@
 A private web app for reading zhuyin-annotated Chinese articles on a computer or phone.
 
 - Upload `.html` articles and keep them in a library.
-- Select text and ask Gemini to define it, explain it in simpler Chinese, or translate it.
+- Select a word and press **Define** for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
+- Ask Gemini to explain the selection in context, put it in simpler Chinese, or translate it.
 - Highlight text. Highlights and answers sync between devices and export to Markdown.
 
 You deploy your own copy to your own Google Cloud project, and only the Google account you choose can sign in.
@@ -12,7 +13,7 @@ You deploy your own copy to your own Google Cloud project, and only the Google a
 
 ## Run it on your computer
 
-You need Python 3.12. No Google account is needed: AI replies are fake and files stay in `./data/`.
+You need Python 3.12. No Google account is needed: AI replies are fake and files stay in `./data/`. Dictionary lookups are real; add `MOEDICT=off` to work offline.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
@@ -138,10 +139,19 @@ Good to know:
 - Automatic deployments update the code only. After changing `deploy.env` or `deploy.sh`, run `./deploy.sh` yourself.
 - To pause, set the `DEPLOY_ENABLED` variable to `false`.
 
+## Dictionaries
+
+- **重編國語辭典修訂本**, © Ministry of Education, Taiwan, [CC BY-ND 3.0 TW](https://creativecommons.org/licenses/by-nd/3.0/tw/), looked up through [moedict.tw](https://www.moedict.tw/). When you press Define on a short run of Chinese characters, your server sends just those characters to moedict.tw. If the site is down, Define carries on without it. Quotations from classical texts are left out.
+- **[CC-CEDICT](https://cc-cedict.org/)**, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), ships as `app/cedict.txt.gz`. The app shows its pinyin as zhuyin and prefers the Taiwan reading where one is given. To update it:
+  ```bash
+  curl -fL -o app/cedict.txt.gz https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz
+  ```
+
 ## Code
 
 - `app/main.py`: routes, validation and security headers
 - `app/storage.py`: local and Google Cloud storage
+- `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
 - `app/ai.py`: prompts and Gemini streaming
 - `static/`: the page, in plain HTML, CSS and JavaScript
 

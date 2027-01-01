@@ -102,6 +102,13 @@ def test_reading_flow(page):
     assert body["text"] == "銀行"
     assert body["context"].startswith("他在銀行工作了十年")
     assert VS not in body["text"] + body["context"]
+    expect(page.locator("#aiOutput")).to_contain_text("ㄧㄣˊ ㄏㄤˊ\n1. bank")
+
+    # A later answer replaces the dictionary entry
+    page.evaluate("document.getElementById('viewer').contentDocument.getSelection().removeAllRanges()")
+    expect(bar).to_be_hidden()
+    select(page, "#first", 2, 4)
+    page.press_button(page.get_by_role("button", name="Explain"))
     expect(page.locator("#aiOutput")).to_contain_text("This is a test reply.")
 
     # Highlight the same words; the answer is saved with them
