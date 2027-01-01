@@ -10,6 +10,9 @@ client_secret*.json
 *.key
 data/
 
+# Built by the Dockerfile
+app/words.bin
+
 .venv/
 __pycache__/
 .pytest_cache/

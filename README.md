@@ -147,16 +147,19 @@ Good to know:
 ## Dictionaries
 
 - **重編國語辭典修訂本**, © Ministry of Education, Taiwan, [CC BY-ND 3.0 TW](https://creativecommons.org/licenses/by-nd/3.0/tw/), looked up through [moedict.tw](https://www.moedict.tw/). When you press Define on a short run of Chinese characters, your server sends just those characters to moedict.tw. If the site is down, Define carries on without it. Quotations from classical texts are left out.
-- **[CC-CEDICT](https://cc-cedict.org/)**, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), ships as `app/cedict.txt.gz`. The app shows its pinyin as zhuyin and prefers the Taiwan reading where one is given. Phones also download its list of words (about 0.5 MB, then cached), so a tap can select a whole word. To update it:
+- **[CC-CEDICT](https://cc-cedict.org/)**, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), ships as `app/cedict.txt.gz`. The app shows its pinyin as zhuyin and prefers the Taiwan reading where one is given. To update it:
   ```bash
   curl -fL -o app/cedict.txt.gz https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz
   ```
+
+To select whole words on a phone, your server splits the article with [jieba](https://github.com/fxsjy/jieba) (MIT), using its larger dictionary (`app/jieba.txt.gz`) and the words in CC-CEDICT.
 
 ## Code
 
 - `app/main.py`: routes, validation and security headers
 - `app/storage.py`: local and Google Cloud storage
 - `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
+- `app/words.py`: splitting text into words
 - `app/ai.py`: prompts and Gemini streaming
 - `static/`: the page, in plain HTML, CSS and JavaScript
 

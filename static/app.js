@@ -151,7 +151,10 @@ function clearSelection() {
 
 function bindSelection() {
   const doc = viewer.contentDocument;
-  if (touch) return bindTouch(doc);
+  if (touch) {
+    loadWords(doc).catch(() => {});
+    return bindTouch(doc);
+  }
   let timer;
   doc.addEventListener("selectionchange", () => {
     clearTimeout(timer);
@@ -194,13 +197,28 @@ function choose(doc, range, text) {
 // panel cover ours. So on touch screens the article is not selectable and we do it
 // here: tap for a word, hold and slide for a passage.
 //
-// Words come from CC-CEDICT, because Chrome on Android splits Chinese into single
-// characters. The browser's own splitter handles other scripts.
-let words = new Set(), longestWord = 1;
-async function loadWords() {
-  const list = (await (await api("/words.txt")).text()).split("\n");
-  longestWord = Math.max(...new Set(list.map(w => w.length)));
-  words = new Set(list);
+// The server splits the article into words, because Chrome on Android splits Chinese
+// into single characters. Until its answer arrives the browser's splitter is used.
+let wordLengths = new Map();   // block -> the length of each of its words, in characters
+const blockOf = node =>
+  node.parentElement.closest(BLOCKS) || node.parentElement.closest(":not(mark.user-hl)");
+function unitsIn(block) {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const all = [];
+  while (walker.nextNode()) all.push(...units(walker.currentNode));
+  return all;
+}
+async function loadWords(doc) {
+  wordLengths = new Map();
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const found = new Set();
+  while (walker.nextNode())
+    if (/\p{Script=Han}/u.test(walker.currentNode.data)) found.add(blockOf(walker.currentNode));
+  const blocks = [...found];
+  const texts = blocks.map(b => unitsIn(b).map(u => u.char).join(""));
+  const lengths = await (await api("/api/words", json("POST", { texts }))).json();
+  if (doc === viewer.contentDocument)
+    wordLengths = new Map(blocks.map((b, i) => [b, lengths[i]]));
 }
 const segmenter = window.Intl?.Segmenter && new Intl.Segmenter("zh-Hant", { granularity: "word" });
 
@@ -232,49 +250,19 @@ function unitAt(doc, x, y, near) {
   return hit || (near ? options[0] : null);
 }
 
-// Characters that are often words by themselves
-const SMALL_WORDS = new Set("的了是在不我你您他她它們這那就也都和與及或把被讓給對從向到於以而但又再還很會能要可有沒個著過得地之其所為");
-
-// Split Chinese characters into the fewest words, as [from, to] positions. On a tie,
-// prefer leaving only small words on their own: 研究/生命, not 研究生/命.
-function splitWords(chars) {
-  const best = [{ cost: 0 }];   // best[n]: the best split of the first n characters
-  for (let to = 1; to <= chars.length; to++) {
-    for (let from = Math.max(0, to - longestWord); from < to; from++) {
-      const single = to - from === 1;
-      if (!single && !words.has(chars.slice(from, to).join(""))) continue;
-      const cost = best[from].cost + 1000 + (single && !SMALL_WORDS.has(chars[from]) ? 1 : 0);
-      if (!best[to] || cost < best[to].cost) best[to] = { cost, from };
-    }
-  }
-  const found = [];
-  for (let to = chars.length; to; to = best[to].from) found.unshift([best[to].from, to]);
-  return found;
-}
-
 // The word around a character, or null for punctuation and spaces
 function wordAround(doc, unit) {
-  const block = unit.node.parentElement.closest(BLOCKS) || unit.node.parentElement;
-  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-  const all = [];
-  while (walker.nextNode()) all.push(...units(walker.currentNode));
-  const index = all.findIndex(u => u.node === unit.node && u.start === unit.start);
   if (!/[\p{L}\p{N}]/u.test(unit.char)) return null;
-  const isHan = i => /\p{Script=Han}/u.test(all[i]?.char ?? "");
-  if (words.size && isHan(index)) {
-    let from = index, to = index + 1;
-    while (isHan(from - 1)) from--;
-    while (isHan(to)) to++;
-    const [a, b] = splitWords(all.slice(from, to).map(u => u.char))
-      .find(([, end]) => index < from + end);
-    return rangeOver(doc, all[from + a], all[from + b - 1]);
-  }
-  if (!segmenter) return rangeOver(doc, unit, unit);
+  const block = blockOf(unit.node);
+  const all = unitsIn(block);
+  const index = all.findIndex(u => u.node === unit.node && u.start === unit.start);
+  const lengths = wordLengths.get(block) || (segmenter
+    ? [...segmenter.segment(all.map(u => u.char).join(""))].map(s => [...s.segment].length)
+    : all.map(() => 1));
   let pos = 0;
-  for (const { segment } of segmenter.segment(all.map(u => u.char).join(""))) {
-    const next = pos + [...segment].length;
-    if (index < next) return rangeOver(doc, all[pos], all[next - 1]);
-    pos = next;
+  for (const length of lengths) {
+    if (index < pos + length) return rangeOver(doc, all[pos], all[pos + length - 1]);
+    pos += length;
   }
   return null;
 }
@@ -485,7 +473,6 @@ $("exportBtn").onclick = () => {
 
 // ---------- start ----------
 guard(async () => {
-  if (touch) loadWords().catch(() => {});   // without it, taps use the browser's splitter
   if (narrow.matches) document.body.classList.add("no-panel");
   notes = await (await api("/api/notes")).json();
   notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
