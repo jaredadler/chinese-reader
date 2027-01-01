@@ -7,7 +7,7 @@ const touch = matchMedia("(pointer: coarse)").matches;  // finger is the main po
 let articles = [];
 let notes = [];
 let articleId = "";
-let selection = null;      // { text, context, start, end, noteId?, aiNote }
+let selection = null;      // { text, context, start, end, noteId?, answers }
 let controller = null;     // cancels the running AI request
 let openSeq = 0;           // ignores slow loads of an article no longer wanted
 
@@ -195,7 +195,7 @@ function choose(doc, range, text) {
   const parent = node.nodeType === 1 ? node : node.parentElement;
   const block = parent.closest(BLOCKS);
   controller?.abort();
-  selection = { text, context: block ? clean(block.textContent) : text, start, end, aiNote: "" };
+  selection = { text, context: block ? clean(block.textContent) : text, start, end, answers: {} };
   $("selectedPreview").textContent = text;
   $("aiOutput").textContent = "The answer will appear here.";
 }
@@ -346,6 +346,12 @@ $("copyBtn").onclick = guard(async () => {
 $("actionBar").onpointerdown = e => e.preventDefault();
 
 // ---------- dictionary and AI ----------
+const LABELS = { define: "Define", english: "Explain 英", explain: "Explain 中" };
+
+// Everything looked up for a selection, as saved with its highlight
+const lookups = ({ answers }) => clip(Object.entries(answers)
+  .map(([action, answer]) => `[${LABELS[action]}]\n${answer.trim()}`).join("\n\n"), 20000);
+
 async function explain(action) {
   const target = selection;
   if (!target) return;
@@ -374,9 +380,9 @@ async function explain(action) {
       out.textContent = answer;
       if (done) break;
     }
-    target.aiNote = answer;
+    target.answers[action] = answer;
     const note = notes.find(n => n.id === target.noteId);
-    if (note) await putNote({ ...note, aiNote: clip(answer, 20000) });
+    if (note) await putNote({ ...note, aiNote: lookups(target) });
   } catch (err) {
     if (err.name !== "AbortError") out.textContent = `Error: ${err.message}`;
   }
@@ -430,7 +436,7 @@ $("highlightBtn").onclick = guard(async () => {
     id: crypto.randomUUID(), articleId, source: article.title,
     start: target.start, end: target.end,
     quote: clip(target.text, 20000), context: clip(target.context, 4000),
-    aiNote: clip(target.aiNote, 20000),
+    aiNote: lookups(target),
     createdAt: new Date().toISOString()
   };
   target.noteId = note.id;
@@ -444,6 +450,9 @@ $("highlightBtn").onclick = guard(async () => {
   if (articleId === note.articleId) paint(note);
   viewer.contentDocument.getSelection().removeAllRanges();
   if (touch) showTouched(viewer.contentDocument, null);
+  // An answer may have finished while that was saving
+  if (lookups(target) !== note.aiNote && notes.includes(note))
+    await putNote({ ...note, aiNote: lookups(target) });
 });
 
 function renderNotes() {

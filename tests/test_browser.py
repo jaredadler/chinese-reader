@@ -143,7 +143,7 @@ def test_reading_flow(page):
     box, width = bar.bounding_box(), page.viewport_size["width"]
     assert box["x"] >= 0 and box["x"] + box["width"] <= width  # fits the screen
     with page.expect_request("**/api/explain") as sent:
-        page.press_button(page.get_by_role("button", name="Define"))
+        page.press_button(page.get_by_role("button", name="Look up in Dictionary"))
     body = sent.value.post_data_json
     assert body["text"] == "銀行"
     assert body["context"].startswith("他在銀行工作了十年")
@@ -153,15 +153,26 @@ def test_reading_flow(page):
     # A later answer replaces the dictionary entry
     deselect(page)
     select_bank(page)
-    page.press_button(page.get_by_role("button", name="Explain"))
+    page.press_button(page.get_by_role("button", name="Explain in Chinese"))
     expect(page.locator("#aiOutput")).to_contain_text("This is a test reply.")
 
-    # Highlight the same words; the answer is saved with them
+    # Highlight the same words; both lookups are saved with them
     deselect(page)
     select_bank(page)
     page.press_button(page.get_by_role("button", name="Highlight", exact=True))
     mark = article.locator("mark.user-hl")
     expect(mark).to_have_text(f"銀行{VS}")  # the code stays with its character
+    note = page.locator("#notesPane .box")
+    saved = re.compile(r"\[Define\]\nㄧㄣˊ ㄏㄤˊ\n1\. bank.*\[Explain 中\]\n.*test reply\.", re.S)
+    expect(note).to_contain_text(saved)
+
+    # So is one made after highlighting
+    select_bank(page)
+    with page.expect_request("**/api/explain") as sent:
+        page.press_button(page.get_by_role("button", name="Explain in English"))
+    assert sent.value.post_data_json["action"] == "english"
+    expect(note).to_contain_text("[Explain 英]\n")
+    expect(note).to_contain_text(saved)
 
     page.reload()
     expect(mark).to_have_text(f"銀行{VS}")
@@ -170,7 +181,8 @@ def test_reading_flow(page):
     with page.expect_download() as download:
         page.press_button(page.get_by_role("button", name="Export notes"))
     exported = Path(download.value.path()).read_text("utf-8")
-    assert "## 銀行\n- Source: 銀行的長假" in exported and "This is a test reply." in exported
+    assert "## 銀行\n- Source: 銀行的長假" in exported and saved.search(exported)
+    assert "[Explain 英]\n" in exported
     assert VS not in exported
 
     page.press_button(page.locator("[data-tab=notesPane]"))
@@ -324,6 +336,6 @@ def test_panel_toggle(page):
     # An answer opens it too
     page.press_button(closer)
     select_bank(page)
-    page.press_button(page.get_by_role("button", name="Define"))
+    page.press_button(page.get_by_role("button", name="Look up in Dictionary"))
     expect(answer).to_contain_text("bank")
     assert page.problems == []
