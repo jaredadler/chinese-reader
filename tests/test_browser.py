@@ -1,5 +1,6 @@
 """The whole reading flow in a real browser, on desktop and phone-sized screens."""
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -47,8 +48,10 @@ SCREENS = {
 
 @pytest.fixture(params=SCREENS)
 def page(request, browser, server):
-    context = browser.new_context(**SCREENS[request.param], base_url=server)
+    context = browser.new_context(
+        **SCREENS[request.param], base_url=server, permissions=["clipboard-read", "clipboard-write"])
     page = context.new_page()
+    page.is_phone = request.param == "phone"
     page.press_button = lambda loc: loc.tap() if request.param == "phone" else loc.click()
     problems = []
     page.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
@@ -60,8 +63,8 @@ def page(request, browser, server):
 
 
 def select(page, selector, start, end):
-    """Select characters of an element's text, as a drag or long press would."""
-    page.evaluate("""([selector, start, end]) => {
+    """Select characters of an element's text, as a mouse drag would."""
+    page.evaluate("""([selector, start, end, phone]) => {
         const doc = document.getElementById("viewer").contentDocument;
         const walker = doc.createTreeWalker(doc.querySelector(selector), NodeFilter.SHOW_TEXT);
         const range = doc.createRange();
@@ -71,10 +74,54 @@ def select(page, selector, start, end):
           if (end >= pos && end <= pos + node.length) { range.setEnd(node, end - pos); break; }
           pos += node.length;
         }
+        if (phone) return choose(doc, range, clean(range.toString()));
         const sel = doc.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
-    }""", [selector, start, end])
+    }""", [selector, start, end, page.is_phone])
+
+
+def point(page, selector, index):
+    """Where a character of an element's text is on the screen."""
+    return page.evaluate("""([selector, index]) => {
+        const viewer = document.getElementById("viewer"), doc = viewer.contentDocument;
+        const walker = doc.createTreeWalker(doc.querySelector(selector), NodeFilter.SHOW_TEXT);
+        let pos = 0, node;
+        while ((node = walker.nextNode()) && index >= pos + node.length) pos += node.length;
+        const range = doc.createRange();
+        range.setStart(node, index - pos);
+        range.setEnd(node, index - pos + 1);
+        const box = range.getBoundingClientRect(), frame = viewer.getBoundingClientRect();
+        return [frame.x + box.x + box.width / 2, frame.y + box.y + box.height / 2];
+    }""", [selector, index])
+
+
+def finger(page, *points, hold):
+    """Press at the first point, wait `hold` ms, move through the others and let go."""
+    cdp = page.context.new_cdp_session(page)
+    for i, (x, y) in enumerate(points):
+        cdp.send("Input.dispatchTouchEvent", {
+            "type": "touchMove" if i else "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        if not i:
+            page.wait_for_timeout(hold)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
+def select_bank(page):
+    """Select 銀行 in the first paragraph the way a reader would."""
+    if page.is_phone:
+        page.touchscreen.tap(*point(page, "#first", 3))
+    else:
+        select(page, "#first", 2, 4)
+
+
+def deselect(page):
+    if page.is_phone:
+        frame = page.locator("#viewer").bounding_box()
+        page.touchscreen.tap(frame["x"] + 5, frame["y"] + 5)
+    else:
+        page.evaluate("document.getElementById('viewer').contentDocument.getSelection().removeAllRanges()")
+    expect(page.locator("#actionBar")).to_be_hidden()
 
 
 def upload(page, path=FIXTURE):
@@ -90,9 +137,8 @@ def test_reading_flow(page):
     expect(page.locator("#articleSelect option:checked")).to_have_text("銀行的長假")
     expect(article.locator("#first")).to_contain_text(f"銀行{VS}")
 
-    # "銀行": stop before the invisible code that follows it
     bar = page.locator("#actionBar")
-    select(page, "#first", 2, 4)
+    select_bank(page)
     expect(bar).to_be_visible()
     box, width = bar.bounding_box(), page.viewport_size["width"]
     assert box["x"] >= 0 and box["x"] + box["width"] <= width  # fits the screen
@@ -105,16 +151,14 @@ def test_reading_flow(page):
     expect(page.locator("#aiOutput")).to_contain_text("ㄧㄣˊ ㄏㄤˊ\n1. bank")
 
     # A later answer replaces the dictionary entry
-    page.evaluate("document.getElementById('viewer').contentDocument.getSelection().removeAllRanges()")
-    expect(bar).to_be_hidden()
-    select(page, "#first", 2, 4)
+    deselect(page)
+    select_bank(page)
     page.press_button(page.get_by_role("button", name="Explain"))
     expect(page.locator("#aiOutput")).to_contain_text("This is a test reply.")
 
     # Highlight the same words; the answer is saved with them
-    page.evaluate("document.getElementById('viewer').contentDocument.getSelection().removeAllRanges()")
-    expect(bar).to_be_hidden()
-    select(page, "#first", 2, 4)
+    deselect(page)
+    select_bank(page)
     page.press_button(page.get_by_role("button", name="Highlight", exact=True))
     mark = article.locator("mark.user-hl")
     expect(mark).to_have_text(f"銀行{VS}")  # the code stays with its character
@@ -161,3 +205,48 @@ def test_article_scripts_never_run(page, tmp_path):
     upload(page, bad)
     page.wait_for_timeout(300)
     assert page.evaluate("window.hacked") is None
+
+
+@pytest.mark.parametrize("page", ["phone"], indirect=True)
+def test_touch_selection(page):
+    article = upload(page)
+    preview, bar = page.locator("#selectedPreview"), page.locator("#actionBar")
+
+    # A swipe scrolls; it never selects
+    x, y = point(page, "#first", 3)
+    finger(page, (x, y), (x, y - 40), (x, y - 120), hold=20)
+    page.wait_for_timeout(500)
+    expect(bar).to_be_hidden()
+
+    # Punctuation is not a word
+    page.touchscreen.tap(*point(page, "#first", 13))
+    expect(bar).to_be_hidden()
+
+    # Hold and slide, forwards across paragraphs and then backwards
+    finger(page, point(page, "#first", 3), point(page, "#second", 1), point(page, "#second", 3), hold=500)
+    expect(bar).to_be_visible()
+    expect(preview).to_have_text(re.compile("^銀行工作了十年，.*朋友都說$", re.S))
+    finger(page, point(page, "#second", 3), point(page, "#second", 0), hold=500)
+    expect(preview).to_have_text("朋友都說")
+
+    page.press_button(page.get_by_role("button", name="Copy"))
+    expect(page.locator("#status")).to_have_text("Copied.")
+    assert page.evaluate("navigator.clipboard.readText()") == "朋友都說"
+
+    page.press_button(page.get_by_role("button", name="Highlight", exact=True))
+    expect(article.locator("mark.user-hl")).to_have_text("朋友都說")
+    # Still works on text that is now inside a highlight
+    page.touchscreen.tap(*point(page, "#second", 0))
+    expect(preview).to_have_text("朋友")
+
+    # The phone's own selection, and so its toolbar, never started
+    assert page.evaluate("document.getElementById('viewer').contentDocument.getSelection().toString()") == ""
+    assert page.problems == []
+
+
+@pytest.mark.parametrize("page", ["desktop"], indirect=True)
+def test_no_copy_button_on_desktop(page):
+    upload(page)
+    select_bank(page)
+    expect(page.locator("#actionBar")).to_be_visible()
+    expect(page.locator("#copyBtn")).to_be_hidden()

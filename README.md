@@ -5,6 +5,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 - Upload `.html` articles and keep them in a library.
 - Select a word and press **Define** for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection in context, put it in simpler Chinese, or translate it.
+- On a phone, tap a word to select it, or hold and slide to select a passage.
 - Highlight text. Highlights and answers sync between devices and export to Markdown.
 
 You deploy your own copy to your own Google Cloud project, and only the Google account you choose can sign in.

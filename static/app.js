@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const viewer = $("viewer");
 const narrow = matchMedia("(max-width: 800px)");
+const touch = matchMedia("(pointer: coarse)").matches;  // finger is the main pointer
 
 let articles = [];
 let notes = [];
@@ -120,7 +121,10 @@ function styleArticle() {
       margin:0 auto !important; padding:1em 1em 5em !important; line-height:1.9 !important; }
     p, li { text-align:left !important; }
     img { max-width:100% !important; height:auto; }
-    mark.user-hl { background:${css.getPropertyValue("--hl")}; color:inherit; border-radius:3px; }`;
+    mark.user-hl { background:${css.getPropertyValue("--hl")}; color:inherit; border-radius:3px; }
+    ${touch ? `
+    html { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+    ::highlight(reader-selection) { background:${css.getPropertyValue("--accent")}; color:#fff; }` : ""}`;
 }
 $("sizeRange").oninput = styleArticle;
 $("themeSelect").onchange = e => { document.body.dataset.theme = e.target.value; styleArticle(); };
@@ -135,6 +139,8 @@ function showPane(id) {
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showPane(b.dataset.tab));
 
 // ---------- selection ----------
+const BLOCKS = "p, li, blockquote, figcaption, h1, h2, h3, h4";
+
 function clearSelection() {
   controller?.abort();
   selection = null;
@@ -143,9 +149,9 @@ function clearSelection() {
   $("aiOutput").textContent = "The answer will appear here.";
 }
 
-// selectionchange covers both mouse and touch (long press, drag handles)
 function bindSelection() {
   const doc = viewer.contentDocument;
+  if (touch) return bindTouch(doc);
   let timer;
   doc.addEventListener("selectionchange", () => {
     clearTimeout(timer);
@@ -158,7 +164,10 @@ function readSelection(doc) {
   const sel = doc.getSelection();
   const text = sel.rangeCount ? clean(sel.toString()) : "";
   if (!text) { $("actionBar").hidden = true; return; }
-  const range = sel.getRangeAt(0);
+  choose(doc, sel.getRangeAt(0), text);
+}
+
+function choose(doc, range, text) {
   const before = doc.createRange();
   before.selectNodeContents(doc.body);
   before.setEnd(range.startContainer, range.startOffset);
@@ -173,12 +182,131 @@ function readSelection(doc) {
 
   const node = range.commonAncestorContainer;
   const parent = node.nodeType === 1 ? node : node.parentElement;
-  const block = parent.closest("p, li, blockquote, figcaption, h1, h2, h3, h4");
+  const block = parent.closest(BLOCKS);
   controller?.abort();
   selection = { text, context: block ? clean(block.textContent) : text, start, end, aiNote: "" };
   $("selectedPreview").textContent = text;
   $("aiOutput").textContent = "The answer will appear here.";
 }
+
+// ---------- touch selection ----------
+// A long press normally starts the phone's own selection, whose toolbar and search
+// panel cover ours. So on touch screens the article is not selectable and we do it
+// here: tap for a word, hold and slide for a passage.
+const segmenter = window.Intl?.Segmenter && new Intl.Segmenter("zh-Hant", { granularity: "word" });
+
+// The characters of a text node, each with any invisible reading codes after it
+const units = node => [...node.data.matchAll(/.[\u{E0100}-\u{E01EF}]*/gsu)].map(m =>
+  ({ node, start: m.index, end: m.index + m[0].length, char: clean(m[0]) || " " }));
+
+function rangeOver(doc, first, last) {
+  const range = doc.createRange();
+  range.setStart(first.node, first.start);
+  range.setEnd(last.node, last.end);
+  return range;
+}
+
+// The character under a finger. `near` also accepts the closest one.
+function unitAt(doc, x, y, near) {
+  const caret = doc.caretPositionFromPoint?.(x, y);
+  const old = caret ? null : doc.caretRangeFromPoint?.(x, y);
+  const node = caret?.offsetNode ?? old?.startContainer;
+  const offset = caret?.offset ?? old?.startOffset;
+  if (node?.nodeType !== 3) return null;
+  const all = units(node);
+  const i = all.findIndex(u => offset < u.end);
+  // The caret goes to the nearer edge, so the finger may be on the character before it
+  const options = [all[i < 0 ? all.length - 1 : i], all[i - 1]].filter(Boolean);
+  const slack = 8;
+  const hit = options.find(u => [...rangeOver(doc, u, u).getClientRects()].some(r =>
+    x >= r.left && x <= r.right && y >= r.top - slack && y <= r.bottom + slack));
+  return hit || (near ? options[0] : null);
+}
+
+// The word around a character, or null for punctuation and spaces
+function wordAround(doc, unit) {
+  const block = unit.node.parentElement.closest(BLOCKS) || unit.node.parentElement;
+  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const all = [];
+  while (walker.nextNode()) all.push(...units(walker.currentNode));
+  const index = all.findIndex(u => u.node === unit.node && u.start === unit.start);
+  if (!/[\p{L}\p{N}]/u.test(unit.char)) return null;
+  if (!segmenter) return rangeOver(doc, unit, unit);
+  let pos = 0;
+  for (const { segment } of segmenter.segment(all.map(u => u.char).join(""))) {
+    const next = pos + [...segment].length;
+    if (index < next) return rangeOver(doc, all[pos], all[next - 1]);
+    pos = next;
+  }
+  return null;
+}
+
+function showTouched(doc, range) {
+  const { CSS, Highlight } = doc.defaultView;
+  if (range) CSS.highlights?.set("reader-selection", new Highlight(range));
+  else CSS.highlights?.delete("reader-selection");
+}
+
+function bindTouch(doc) {
+  const HOLD_MS = 350, MOVE_PX = 10;
+  let timer, from, anchor, range;   // anchor: the word where the finger was held
+
+  const finish = () => {
+    const text = range ? clean(range.toString()) : "";
+    showTouched(doc, text ? range : null);
+    if (text) choose(doc, range, text); else $("actionBar").hidden = true;
+  };
+  const stop = () => { clearTimeout(timer); anchor = null; };
+
+  doc.addEventListener("click", e => {
+    if (e.target.closest?.("a[href]")) return;
+    const unit = unitAt(doc, e.clientX, e.clientY);
+    range = unit && wordAround(doc, unit);
+    finish();
+  });
+  doc.addEventListener("touchstart", e => {
+    stop();
+    if (e.touches.length > 1) return;
+    from = e.touches[0];
+    timer = setTimeout(() => {
+      const unit = unitAt(doc, from.clientX, from.clientY);
+      if (!unit) return;
+      anchor = range = wordAround(doc, unit) || rangeOver(doc, unit, unit);
+      $("actionBar").hidden = true;
+      showTouched(doc, range);
+    }, HOLD_MS);
+  }, { passive: true });
+  doc.addEventListener("touchmove", e => {
+    const at = e.touches[0];
+    if (!anchor) {   // moving before the hold is a scroll
+      if (Math.hypot(at.clientX - from.clientX, at.clientY - from.clientY) > MOVE_PX) clearTimeout(timer);
+      return;
+    }
+    e.preventDefault();   // keep the page still while selecting
+    const unit = unitAt(doc, at.clientX, at.clientY, true);
+    if (!unit) return;
+    const here = rangeOver(doc, unit, unit);
+    range = anchor.cloneRange();
+    if (here.compareBoundaryPoints(Range.START_TO_START, range) < 0)
+      range.setStart(here.startContainer, here.startOffset);
+    if (here.compareBoundaryPoints(Range.END_TO_END, range) > 0)
+      range.setEnd(here.endContainer, here.endOffset);
+    showTouched(doc, range);
+  }, { passive: false });
+  doc.addEventListener("touchend", e => {
+    if (anchor) { e.preventDefault(); finish(); }   // no click after a hold
+    stop();
+  }, { passive: false });
+  doc.addEventListener("touchcancel", () => { if (anchor) finish(); stop(); });
+  doc.addEventListener("contextmenu", e => e.preventDefault());
+}
+
+// The phone's own Copy is not available there, so offer one
+$("copyBtn").hidden = !touch;
+$("copyBtn").onclick = guard(async () => {
+  await navigator.clipboard.writeText(selection.text);
+  status("Copied.");
+});
 
 // Tapping the action bar must not drop the selection first
 $("actionBar").onpointerdown = e => e.preventDefault();
@@ -281,6 +409,7 @@ $("highlightBtn").onclick = guard(async () => {
   }
   if (articleId === note.articleId) paint(note);
   viewer.contentDocument.getSelection().removeAllRanges();
+  if (touch) showTouched(viewer.contentDocument, null);
 });
 
 function renderNotes() {
