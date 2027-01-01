@@ -15,3 +15,6 @@ __pycache__/
 .pytest_cache/
 test-results/
 .DS_Store
+
+# Short-lived login file written by the GitHub deploy job
+gha-creds-*.json

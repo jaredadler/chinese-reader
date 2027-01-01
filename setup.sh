@@ -2,21 +2,6 @@
 # One-time setup of the Google Cloud resources. Safe to run again.
 source "$(dirname "$0")/scripts/common.sh"
 
-retry() {  # new service accounts take a little while to become visible
-  local try
-  for try in 1 2 3 4 5 6; do
-    "$@" >/dev/null && return
-    echo "Not ready yet, retrying ($try)..." >&2
-    sleep 10
-  done
-  fail "Gave up on: $*"
-}
-
-grant_project_role() {
-  retry gcloud projects add-iam-policy-binding "$PROJECT_ID" \
-    --member="serviceAccount:$1" --role="$2" --condition=None
-}
-
 echo "Enabling APIs..."
 gcloud services enable run.googleapis.com iap.googleapis.com firestore.googleapis.com \
   storage.googleapis.com aiplatform.googleapis.com cloudbuild.googleapis.com \

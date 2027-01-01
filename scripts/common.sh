@@ -24,3 +24,18 @@ SERVICE_ACCOUNT=$SERVICE@$PROJECT_ID.iam.gserviceaccount.com
 export CLOUDSDK_CORE_PROJECT=$PROJECT_ID
 PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)') ||
   fail "Cannot read project $PROJECT_ID. Run 'gcloud auth login' and check PROJECT_ID."
+
+retry() {  # new service accounts take a little while to become visible
+  local try
+  for try in 1 2 3 4 5 6; do
+    "$@" >/dev/null && return
+    echo "Not ready yet, retrying ($try)..." >&2
+    sleep 10
+  done
+  fail "Gave up on: $*"
+}
+
+grant_project_role() {
+  retry gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:$1" --role="$2" --condition=None
+}

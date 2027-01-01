@@ -108,7 +108,35 @@ done
 gcloud iam service-accounts delete $SA
 ```
 
+If you set up automatic deployment, also run:
+
+```bash
+CI=zhuyin-reader-deploy@$PROJECT_ID.iam.gserviceaccount.com
+for role in roles/run.sourceDeveloper roles/serviceusage.serviceUsageConsumer; do
+  gcloud projects remove-iam-policy-binding $PROJECT_ID \
+    --member=serviceAccount:$CI --role=$role --condition=None
+done
+gcloud iam service-accounts delete $CI
+gcloud iam workload-identity-pools delete zhuyin-reader-github --location=global
+```
+
 App images stay in the `cloud-run-source-deploy` repository in Artifact Registry, which other Cloud Run services may share.
+
+## Deploy automatically from GitHub
+
+Optional. Every push to `main` that passes the tests can deploy itself. This works from a public repo: GitHub signs in to Google with short-lived logins (Workload Identity Federation), so there is no key to store. Until you turn it on, the deploy job is skipped.
+
+1. Deploy by hand first, as above, and check that you can sign in.
+2. Run `./setup-ci.sh OWNER/REPO` with your own GitHub repo. It creates a service account that can deploy the app, and accepts logins only from that repo's `main` branch.
+3. Follow the steps it prints to add three secrets and a variable on GitHub.
+
+Good to know:
+
+- Anyone who can push to `main` can deploy code that reads your articles and notes. Protect those accounts with two-factor login.
+- The deploy account's role covers every Cloud Run service in the project, so a project used only for this app is safest.
+- Workflow logs on a public repo are public, so the job hides `gcloud`'s output. If a deployment fails, look at Cloud Build history and the Cloud Run logs in the Google Cloud console.
+- Automatic deployments update the code only. After changing `deploy.env` or `deploy.sh`, run `./deploy.sh` yourself.
+- To pause, set the `DEPLOY_ENABLED` variable to `false`.
 
 ## Code
 
