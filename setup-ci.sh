@@ -16,6 +16,7 @@ REPO_ID=${GITHUB_REPO_ID:-$(curl -fsS "https://api.github.com/repos/$REPO" |
 
 POOL=$SERVICE-github
 DEPLOYER=$SERVICE-deploy@$PROJECT_ID.iam.gserviceaccount.com
+BUILDER=$SERVICE-build@$PROJECT_ID.iam.gserviceaccount.com
 POOL_PATH=projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL
 
 echo "Enabling APIs..."
@@ -29,6 +30,15 @@ grant_project_role "$DEPLOYER" roles/run.sourceDeveloper
 grant_project_role "$DEPLOYER" roles/serviceusage.serviceUsageConsumer
 # Lets it deploy a service that runs as the app's account
 retry gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" \
+  --member="serviceAccount:$DEPLOYER" --role=roles/iam.serviceAccountUser
+
+# Builds use their own account. The default one often has Editor on the whole
+# project, which GitHub should not be able to borrow.
+echo "Creating the build service account..."
+gcloud iam service-accounts describe "$BUILDER" >/dev/null 2>&1 ||
+  gcloud iam service-accounts create "$SERVICE-build" --display-name="Zhuyin Reader builds"
+grant_project_role "$BUILDER" roles/run.builder
+retry gcloud iam service-accounts add-iam-policy-binding "$BUILDER" \
   --member="serviceAccount:$DEPLOYER" --role=roles/iam.serviceAccountUser
 
 echo "Trusting $REPO (main branch only)..."
