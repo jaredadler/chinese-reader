@@ -14,6 +14,8 @@ from playwright.sync_api import expect
 ROOT = Path(__file__).parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "article.html"
 VS = "\U000e01e0"
+# The server first builds its word list, which the container has ready made
+expect.set_options(timeout=15_000)
 
 
 @pytest.fixture
@@ -352,7 +354,7 @@ def test_library(page, tmp_path):
     items, current = page.locator("#articleList li"), page.locator("#articleList [aria-current]")
     opener = page.get_by_role("button", name="Open sidebar")
     closer = page.get_by_role("button", name="Close sidebar")
-    expect(items).to_have_text("No articles yet. Upload an .html file to start.")  # open when empty
+    expect(items).to_have_text("No articles yet. Upload an .html file or add a Wikipedia link.")  # open when empty
     with page.expect_file_chooser():
         page.press_button(page.get_by_role("button", name="Upload article"))
 
@@ -559,4 +561,46 @@ def test_numbers_in_vertical_text(page, tmp_path):
         assert 0 < x < page.viewport_size["width"]
         page.touchscreen.tap(x, y)
         expect(page.locator("#selectedPreview")).to_have_text("100")
+    assert page.problems == []
+
+
+def test_add_from_link(page):
+    page.route("**/api/articles/import", lambda route: route.fulfill(
+        json=page.request.post("/api/articles", headers={"X-Requested-With": "x"}, multipart={
+            "file": {"name": "a.html", "mimeType": "text/html", "buffer": FIXTURE.read_bytes()}}).json()))
+    article, box = page.frame_locator("#viewer"), page.get_by_label("Wikipedia link")
+    add = page.get_by_role("button", name="Add", exact=True)
+    box.fill("https://zh.wikipedia.org/wiki/a")
+    page.press_button(add)
+    expect(page.locator("#articleList li")).to_have_count(1)
+    expect(article.locator("#first")).to_be_visible()  # opened, as nothing else was
+    expect(box).to_have_value("")
+    expect(add).to_be_enabled()
+    assert_fits(page)
+    assert page.problems == []
+
+    # Refused by the server; the link stays, to be corrected
+    page.unroute("**/api/articles/import")
+    if page.is_phone and not box.is_visible():
+        page.press_button(page.get_by_role("button", name="Open sidebar"))
+    box.fill("https://example.com/wiki/a")
+    page.press_button(add)
+    expect(page.locator("#status")).to_contain_text("Only Chinese Wikipedia articles")
+    expect(box).to_have_value("https://example.com/wiki/a")
+    expect(page.locator("#articleList li")).to_have_count(1)
+
+
+def test_zhuyin_font(page, tmp_path):
+    html = tmp_path / "zhuyin.html"
+    html.write_text(
+        "<style>@font-face { font-family:Z; src:url(/fonts/BpmfZihiKaiStd.woff2) } body { font-family:Z }</style>"
+        "<h1>字</h1><p id=p>1887年NATO</p>", "utf-8")
+    upload(page, html)
+    page.evaluate("setVertical(true)")
+    page.evaluate("viewer.contentDocument.fonts.ready.then(() => 0)")
+    assert page.evaluate("[...viewer.contentDocument.fonts].map(f => f.status)") == ["loaded"]
+    size = page.evaluate("parseFloat(getComputedStyle(viewer.contentDocument.body).fontSize)")
+    # Upright digits are a full character apart; this font's sideways ones are about half
+    assert point(page, "#p", 1)[1] - point(page, "#p", 0)[1] > 0.9 * size
+    assert point(page, "#p", 6)[1] - point(page, "#p", 5)[1] < 0.9 * size
     assert page.problems == []
