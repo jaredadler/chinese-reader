@@ -4,6 +4,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 
 - Upload `.html` articles and keep them in a library: a sidebar on a computer, a drop-down list on a phone.
 - Or paste a link to a Chinese Wikipedia article: the app fetches it, adds zhuyin and puts it in the library.
+- See how hard each article is: its level in TOCFL and HSK is shown in the list, with details under **View**.
 - Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
 - Read in lines, or in vertical columns from right to left (**Reading Orientation** under **View**).
@@ -168,6 +169,17 @@ Only links to articles on zh.wikipedia.org are accepted. The server asks Wikiped
 
 Article text is from Wikipedia, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); each imported article links to the version used.
 
+## Reading levels
+
+Each article gets a TOCFL and an HSK level when it's added. Articles added earlier get theirs the next time you open the app.
+
+- **How:** the level is the first one whose words, with those of the levels below it, cover 90% of the text. Long words on no list count as the listed words they are made of. What is still on no list, mostly names, is left out.
+- **How good it is:** with the 90% rule, 11 of 14 official TOCFL mock reading tests came out at the upper level of their band (A2, B2 or C1), and the other three one level away. The Novice test came out as A1. It looks only at vocabulary, not at grammar or how familiar the topic is, and it is an estimate, not a test result. HSK has one word list for levels 7 to 9, so they can't be told apart.
+- **TOCFL** levels use Taiwan's [TBCL word list, 2026 edition](https://coct.naer.edu.tw/page.jsp?ID=41) (© National Academy for Educational Research, CC BY 4.0), which the test uses from 2027. Its levels 1 to 7 are shown as Novice and A1 to C2.
+- **HSK** levels use the syllabus of November 2025, which the test uses from December 2026, as extracted by [hsk30](https://github.com/harukicoder/hsk30) (MIT).
+
+`scripts/build-levels.py` combines both into `app/levels.txt.gz` (see `app/levels.LICENSE.txt`).
+
 ## Code
 
 - `app/main.py`: routes, validation and security headers
@@ -175,6 +187,7 @@ Article text is from Wikipedia, [CC BY-SA 4.0](https://creativecommons.org/licen
 - `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
 - `app/wikipedia.py`: fetching and cleaning Wikipedia articles
 - `app/annotate.py`: choosing zhuyin readings
+- `app/levels.py`: estimating an article's reading level
 - `app/words.py`: splitting text into words
 - `app/ai.py`: prompts and Gemini streaming
 - `static/`: the page, in plain HTML, CSS and JavaScript

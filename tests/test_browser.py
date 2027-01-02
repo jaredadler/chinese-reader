@@ -686,3 +686,39 @@ def test_zhuyin_level_without_zhuyin(page, tmp_path):
     upload(page, html)
     expect(page.locator("#zhuyinRange")).to_be_disabled()
     expect(page.locator("#zhuyinText")).to_have_text("This article has no zhuyin")
+
+
+def test_reading_level(page, tmp_path):
+    html = tmp_path / "easy.html"
+    html.write_text("<h1>家</h1><p>我的爸爸媽媽在家吃飯，弟弟喝茶。你是學生，他是老師。</p>", "utf-8")
+    upload(page, html)
+    badges = page.locator("#articleList .level")
+    expect(badges).to_have_count(2)
+    shown = badges.all_text_contents()
+    assert re.fullmatch("TOCFL (Novice|A1)", shown[0]) and re.fullmatch("HSK [12]", shown[1])
+
+    page.evaluate("showPane('viewPane')")
+    expect(page.locator("#levelText")).to_have_text(", ".join(shown))
+    page.press_button(page.locator("#levelDetails summary"))
+    expect(page.locator("#levelTable tr")).to_have_count(8)
+    expect(page.locator("#levelTable tr").last).to_have_text("C2100%7–9100%")
+    assert page.locator("#levelTable th.reached").all_text_contents() == [s.split()[1] for s in shown]
+    assert_fits(page)
+
+    # An article saved before there were levels gets its own
+    old = page.request.get("/api/articles").json()
+    del old[0]["levels"]
+    page.route("**/api/articles", lambda route: route.fulfill(json=old))
+    with page.expect_response("**/levels") as reply:
+        page.reload()
+    assert reply.value.ok
+    expect(badges).to_have_text(shown)
+
+    # Too little Chinese to tell
+    page.unroute("**/api/articles")
+    html.write_text("<h1>Hi</h1><p id=hi>你好</p>", "utf-8")
+    page.locator("#fileInput").set_input_files(html)
+    expect(page.locator("#articleList li")).to_have_count(2)
+    expect(badges).to_have_count(2)
+    expect(page.locator("#levelDetails")).to_be_hidden()
+    assert page.problems == []
