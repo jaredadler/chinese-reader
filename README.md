@@ -93,6 +93,19 @@ The app and its storage run in `asia-east1` (Taiwan) by default. Gemini uses the
 
 Set a [budget alert](https://cloud.google.com/billing/docs/how-to/budgets) on the project. It warns you about spending but doesn't stop it.
 
+### See what Gemini costs
+
+Each Gemini request is labelled with the feature it was for:
+
+| `feature` | Used for |
+|---|---|
+| `zhuyin` | Choosing readings when you add or edit text |
+| `explain-chinese`, `explain-english` | The two Explain buttons |
+| `define` | Define, when neither dictionary has the word |
+
+- **Real costs:** in the Google Cloud console, open **Billing → Reports**, then under **Group by** choose label keys and `feature`. Costs usually appear within a day. Requests made before you deployed the labels have none.
+- **Estimate:** run `./gemini-usage.sh` for each feature's requests, tokens and share of the cost over the last 30 days, or `./gemini-usage.sh 7` for 7 days. It reads token counts from the app's logs, which never contain your text, and uses the prices set at the top of the script.
+
 ### Remove everything
 
 If the project is used only for this app, delete the project:
