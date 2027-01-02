@@ -6,6 +6,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 - Or paste a link to a Chinese Wikipedia article: the app fetches it, adds zhuyin and puts it in the library.
 - Or paste the text of any article. Simplified Chinese is converted to traditional.
 - Or take a photo of text, such as a museum placard. The app reads it, and you check the text before adding it.
+- Edit pasted text and photo texts later, or add more, such as the next page of a pamphlet.
 - See how hard each article is: its level in TOCFL and HSK is shown in the list, with details under **View**.
 - Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. Each part of the answer names its source. If neither dictionary has the word, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
@@ -179,9 +180,17 @@ Each line becomes a paragraph, and zhuyin is added as for Wikipedia articles. If
 - **Simplified Chinese** is converted to Taiwan's characters with [OpenCC](https://github.com/BYVoid/OpenCC) (Apache 2.0). The words themselves stay as written.
 - Check that a site's terms allow your use of its text.
 
+## Editing
+
+Articles made from pasted text or photos have a pencil button in the list. It opens their text without zhuyin, and **Add photo** puts the text of more photos at the end. Uploaded files and Wikipedia articles can't be edited.
+
+- Only new and changed paragraphs get zhuyin again, so only those go to Gemini.
+- Highlights move along with their words. If you remove or rewrite highlighted text, the highlight stays in the list but is no longer marked in the article.
+- Saving replaces the old text; no earlier version is kept.
+
 ## Photos
 
-**Photo** reads up to 6 photos for an article with [Google Cloud Vision](https://cloud.google.com/vision/docs/ocr). The text goes in the same box as pasted text, for you to correct.
+**Photo** reads up to 20 photos for an article with [Google Cloud Vision](https://cloud.google.com/vision/docs/ocr). The text goes in the same box as pasted text, for you to correct.
 
 - **Cost:** Google reads 1,000 photos a month for free, then charges [$1.50 per 1,000](https://cloud.google.com/vision/pricing). The app stops at 900 a month (`MONTHLY_LIMIT` in `app/photo.py`).
 - **Privacy:** each photo is sent to Google. The page first shrinks it to 2,000 pixels, which also removes the location saved in it.
@@ -206,6 +215,7 @@ Each article gets a TOCFL and an HSK level when it's added. Articles added earli
 - `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
 - `app/wikipedia.py`: fetching and cleaning Wikipedia articles
 - `app/pasted.py`: pasted text, and simplified to traditional conversion
+- `app/highlights.py`: moving highlights when text is edited
 - `app/photo.py`: reading the text in photos
 - `app/page.py`: the HTML page made for an annotated article
 - `app/annotate.py`: choosing zhuyin readings

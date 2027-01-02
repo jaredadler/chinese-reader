@@ -101,12 +101,14 @@
       <input id="pasteTitle" type="text" maxlength="300" aria-label="Title" placeholder="Title (or leave empty to use the first line)">
       <textarea id="pasteText" required maxlength="100000" aria-label="Text" placeholder="Article text"></textarea>
       <div id="photoList" hidden></div>
+      <button type="button" id="morePhotosBtn">Add photo</button>
       <label><input id="geminiBox" type="checkbox" checked>
         <span>Use Gemini to choose readings<small>Sends the text to Google. Without it, more characters get the wrong zhuyin.</small></span></label>
       <div class="buttons">
         <button type="button" id="pasteCancel">Cancel</button>
-        <button>Add</button>
+        <button id="pasteSubmit">Add</button>
       </div>
+      <div id="pasteStatus" role="status"></div>
     </form>
   </dialog>
   <script src="/app.js"></script>

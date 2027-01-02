@@ -23,7 +23,7 @@ const clip = (t, max) => t.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 let statusTimer;
 function status(message) {   // one ending in "..." stays until the work is done
   clearTimeout(statusTimer);
-  $("status").textContent = message;
+  $("status").textContent = $("pasteStatus").textContent = message;   // the box covers the first
   if (!message.endsWith("...")) statusTimer = setTimeout(() => status(""), 6000);
 }
 
@@ -89,16 +89,16 @@ function showReadingLevel() {
     .map(([test, [name]]) => `${Math.round(levels[test].unlisted)}% for ${name}`).join(", ") + ".";
 }
 
-// Articles saved before there were levels get theirs now, one at a time
+// Articles saved before the app noted these details get theirs now, one at a time
 let scoring = false;
 async function scoreOldArticles() {
   if (scoring) return;
   scoring = true;
   try {
-    for (const { id } of articles.filter(a => a.levels === undefined)) {
-      const levels = await (await api(`/api/articles/${id}/levels`, { method: "POST" })).json();
+    for (const { id } of articles.filter(a => a.levels === undefined || a.editable === undefined)) {
+      const details = await (await api(`/api/articles/${id}/details`, { method: "POST" })).json();
       const article = articles.find(a => a.id === id);   // the list may have been reloaded
-      if (article) article.levels = levels;
+      if (article) Object.assign(article, details);
       renderArticles();
     }
   } catch {   // tried again next time
@@ -128,14 +128,22 @@ function renderArticles() {
     const del = el("button", "trash");
     del.ariaLabel = del.title = `Delete "${a.title}"`;
     del.onclick = guard(() => deleteArticle(a));
-    row.append(open, del);
+    row.append(open);
+    if (a.editable) {
+      const edit = el("button", "edit");
+      edit.ariaLabel = edit.title = `Edit "${a.title}"`;
+      edit.disabled = reading || saving;
+      edit.onclick = guard(() => editArticle(a));
+      row.append(edit);
+    }
+    row.append(del);
     return row;
   }));
   if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file, add a Wikipedia link, paste text or read a photo."));
   showReadingLevel();
 }
 
-async function openArticle(id) {
+async function openArticle(id, scroll) {
   const seq = ++openSeq;
   if (!articles.some(a => a.id === id)) id = "";
   articleId = "";
@@ -153,8 +161,9 @@ async function openArticle(id) {
     styleArticle();
     bindSelection();
     bindScrolling(viewer.contentDocument);
-    notes.filter(n => n.articleId === id).forEach(paint);
+    notes.filter(n => n.articleId === id && n.start !== null).forEach(paint);
     showLevel();
+    if (scroll) viewer.contentWindow.scrollTo(...scroll);
     loadWords(viewer.contentDocument).then(setZhuyin).catch(() => {
       if (seq === openSeq && level()) status("Could not hide zhuyin. Reload to try again.");
     });
@@ -211,8 +220,9 @@ $("linkForm").onsubmit = guard(async e => {
 
 // Photos are read by the server, and their text goes in the box for checking.
 // They are kept with the article, as JPEGs in base64.
-const MAX_PHOTOS = 6;
-let photos = [];
+const MAX_PHOTOS = 20;
+const MAX_PHOTOS_SIZE = 28e6;   // the server takes 30 MB in all
+let photos = [];   // { data, saved }: saved is its position in the article being edited
 
 // A smaller JPEG uploads faster and reads as well. It also leaves out the photo's location.
 async function shrink(file) {
@@ -238,72 +248,152 @@ const toBase64 = blob => new Promise((done, fail) => {
   reader.readAsDataURL(blob);
 });
 
-function renderPhotos() {
-  $("pasteHeading").textContent = photos.length ? "Check the text" : "Paste text";
+// The box is for a new article, or for editing a saved one
+let editing = null;   // { id, version, before, draft }: the text before, and what the box held for a new article
+let reading = false;  // photos are being read
+let saving = false;
+const boxState = () => ({ title: $("pasteTitle").value, text: $("pasteText").value, photos });
+const sameBox = (a, b) => a.title === b.title && a.text === b.text
+  && a.photos.length === b.photos.length && a.photos.every((photo, i) => photo === b.photos[i]);
+function fillBox({ title, text, photos: all }) {
+  $("pasteTitle").value = title;
+  $("pasteText").value = text;
+  photos = [...all];
+  renderBox();
+}
+function stopEditing() {
+  const { draft } = editing;
+  editing = null;
+  fillBox(draft);
+}
+
+function renderBox() {
+  $("pasteHeading").textContent = editing ? "Edit article" : photos.length ? "Check the text" : "Paste text";
+  $("pasteSubmit").textContent = editing ? "Save" : "Add";
+  for (const id of ["pasteBtn", "photoBtn", "morePhotosBtn", "pasteSubmit", "pasteCancel"]) $(id).disabled = reading || saving;
+  document.querySelectorAll("#articleList .edit").forEach(button => button.disabled = reading || saving);
   $("photoList").hidden = !photos.length;
-  $("photoList").replaceChildren(...photos.map((data, i) => {
+  $("photoList").replaceChildren(...photos.map((photo, i) => {
     const box = el("div"), view = el("button", "photo"), image = el("img"), remove = el("button", "remove", "×");
     view.type = remove.type = "button";
-    image.src = `data:image/jpeg;base64,${data}`;
+    image.src = `data:image/jpeg;base64,${photo.data}`;
     image.alt = `Photo ${i + 1}`;
     view.title = "Make larger or smaller";
     view.append(image);
     view.onclick = () => box.classList.toggle("large");
     remove.ariaLabel = remove.title = `Remove photo ${i + 1}`;
-    remove.onclick = () => { photos.splice(i, 1); renderPhotos(); };
+    remove.disabled = reading;
+    remove.onclick = () => { photos.splice(i, 1); renderBox(); };
     box.append(view, remove);
     return box;
   }));
 }
 
-$("photoBtn").onclick = () => $("photoInput").click();
+$("photoBtn").onclick = $("morePhotosBtn").onclick = () => $("photoInput").click();
 $("photoInput").onchange = guard(async e => {
-  const files = [...e.target.files], button = $("photoBtn");
+  const files = [...e.target.files], target = editing;
   e.target.value = "";
-  if (!files.length) return;
+  if (!files.length || reading || saving) return;
   if (photos.length + files.length > MAX_PHOTOS) throw new Error(`An article can have up to ${MAX_PHOTOS} photos.`);
-  $("pasteBtn").disabled = button.disabled = true;
+  reading = true;
+  renderBox();
   let empty = 0, failure;
   try {
     for (const [i, file] of files.entries()) {
       status(`Reading photo ${i + 1} of ${files.length}...`);
-      const small = await shrink(file), form = new FormData();
+      const small = await shrink(file), data = await toBase64(small), form = new FormData();
+      if (photos.reduce((sum, photo) => sum + photo.data.length, data.length) > MAX_PHOTOS_SIZE)
+        throw new Error("That is too many large photos for one article.");
       form.append("file", small, "photo.jpg");
       const { text } = await (await api("/api/photos/text", { method: "POST", body: form })).json();
+      if (editing !== target) return status("");   // the box was closed meanwhile
       if (!text) { empty++; continue; }
-      photos.push(await toBase64(small));
+      photos.push({ data });
       const box = $("pasteText");
       box.value += (box.value && "\n") + text;
+      box.scrollTop = box.scrollHeight;
     }
   } catch (err) { failure = err; }   // what was read before it is still worth showing
-  $("pasteBtn").disabled = button.disabled = false;
-  renderPhotos();
-  if (photos.length && empty < files.length) $("pasteDialog").showModal();
+  finally {
+    reading = false;
+    renderBox();
+  }
+  if (photos.length && empty < files.length && !$("pasteDialog").open) $("pasteDialog").showModal();
   if (failure) throw failure;
   status(empty ? `No text found in ${empty} of ${files.length} photos.` : "");
 });
 
+// The saved page holds the text and the photos: see app/pasted.py
+async function editArticle(a) {
+  status("Loading...");
+  const res = await api(`/api/articles/${a.id}`);
+  const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+  if (editing || reading || saving || $("pasteDialog").open) return;
+  const before = {
+    title: clean(doc.querySelector("h1").textContent),
+    text: [...doc.querySelectorAll("p")].map(p => clean(p.textContent)).join("\n"),
+    photos: [...doc.querySelectorAll("figure img")].map((image, saved) => ({ data: image.src.split(",")[1], saved })),
+  };
+  editing = { id: a.id, version: res.headers.get("X-Version"), before, draft: boxState() };
+  fillBox(before);
+  status("");
+  $("pasteDialog").showModal();
+}
+
 $("pasteBtn").onclick = () => $("pasteDialog").showModal();
-$("pasteCancel").onclick = () => $("pasteDialog").close();
+function cancelBox(e) {
+  if (reading || editing && !sameBox(boxState(), editing.before) && !confirm("Discard your changes?"))
+    return e.preventDefault();
+  if (e.type !== "cancel") $("pasteDialog").close();   // Escape and the back button close it themselves
+}
+$("pasteCancel").onclick = $("pasteDialog").oncancel = cancelBox;
+$("pasteDialog").onclose = () => { if (editing && !saving) stopEditing(); };
 try { $("geminiBox").checked = localStorage.getItem("gemini") !== "no"; } catch {}
 $("geminiBox").onchange = e => {
   try { localStorage.setItem("gemini", e.target.checked ? "yes" : "no"); } catch {}
 };
 $("pasteForm").onsubmit = guard(async () => {   // this also closes the dialog
-  const button = $("pasteBtn");
-  button.disabled = $("photoBtn").disabled = true;
-  button.textContent = "Adding...";
+  const { title, text } = boxState(), gemini = $("geminiBox").checked;
+  saving = true;
+  renderBox();
+  $("pasteBtn").textContent = editing ? "Saving..." : "Adding...";
   try {   // after an error the text is still there, to try again
-    await addArticle("/api/articles/text",
-      { title: $("pasteTitle").value, text: $("pasteText").value, gemini: $("geminiBox").checked, photos });
-    $("pasteTitle").value = $("pasteText").value = "";
-    photos = [];
-    renderPhotos();
+    if (editing) {
+      await saveEdit({ title, text, gemini, version: editing.version, photos: photos.map(p => p.saved ?? p.data) });
+      stopEditing();
+    } else {
+      await addArticle("/api/articles/text", { title, text, gemini, photos: photos.map(p => p.data) });
+      fillBox({ title: "", text: "", photos: [] });
+    }
+  } catch (err) {
+    if (editing) $("pasteDialog").showModal();
+    throw err;
   } finally {
-    button.disabled = $("photoBtn").disabled = false;
-    button.textContent = "Paste text";
+    saving = false;
+    renderBox();
+    $("pasteBtn").textContent = "Paste text";
   }
 });
+
+async function saveEdit(body) {
+  const { id } = editing;
+  status("Saving the article and its zhuyin. This can take a few minutes...");
+  let saved;
+  try {
+    saved = await (await api(`/api/articles/${id}/text`, json("PUT", body))).json();
+  } catch (err) {
+    throw err instanceof TypeError
+      ? new Error("The connection was lost. The changes may still be saved: try again in a few minutes.") : err;
+  }
+  // It is saved: a failure from here on must not bring the box back
+  await guard(async () => {
+    await loadNotes();   // highlights moved with their words
+    await loadArticles();
+    const { scrollX, scrollY } = viewer.contentWindow;
+    if (chosenId === id) await openArticle(id, [scrollX, scrollY]);
+    status(`Saved "${saved.title}".`);
+  })();
+}
 
 async function deleteArticle(a) {
   if (!confirm(`Delete "${a.title}"? Highlights are kept.`)) return;
@@ -818,6 +908,12 @@ $("highlightBtn").onclick = guard(async () => {
     await putNote({ ...note, aiNote: lookups(target) });
 });
 
+async function loadNotes() {
+  notes = await (await api("/api/notes")).json();
+  notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  renderNotes();
+}
+
 function renderNotes() {
   $("noteCount").textContent = notes.length;
   $("exportBtn").disabled = !notes.length;
@@ -855,9 +951,7 @@ $("exportBtn").onclick = () => {
 guard(async () => {
   if (narrow.matches) setPanel(false);
   if (innerWidth < 1100) setLibrary(false);   // leave room to read
-  notes = await (await api("/api/notes")).json();
-  notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  renderNotes();
+  await loadNotes();
   let last = "";
   try { setVertical(!!localStorage.getItem("vertical")); } catch {}
   try { last = localStorage.getItem("lastArticle") || ""; } catch {}

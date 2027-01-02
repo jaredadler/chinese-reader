@@ -30,7 +30,7 @@ def note(**changes):
 
 def test_article_round_trip(client):
     saved = upload(client).json()
-    assert set(saved) == {"id", "title", "createdAt", "size", "levels"}
+    assert set(saved) == {"id", "title", "createdAt", "size", "levels", "editable"}
     assert saved["title"] == "銀行的長假"  # h1 wins; reading codes removed
     assert saved["size"] == len(FIXTURE)
     newer = upload(client, b"<title>Second</title>").json()
