@@ -30,6 +30,17 @@ button:disabled { opacity:.5; cursor:default; }
 #articleList button { border:0; background:transparent; }
 #articleList .title { flex:1; min-width:0; padding:8px 4px 8px 10px; text-align:left; overflow-wrap:anywhere; }
 #articleList small { display:block; opacity:.7; }
+#articleList .level { display:inline-block; margin:4px 4px 0 0; padding:0 6px; border:1px solid var(--border);
+  border-radius:4px; font-size:.8em; white-space:nowrap; }
+#levelDetails { margin-top:8px; }
+#levelDetails summary { min-height:32px; cursor:pointer; }
+#levelDetails p { margin:4px 0; font-size:.85em; opacity:.75; }
+#levelTable { width:100%; border-collapse:collapse; font-size:.9em; }
+#levelTable th { text-align:left; font-weight:normal; }
+#levelTable td { padding-right:16px; text-align:right; }
+#levelTable tr:first-child { font-weight:bold; }
+#levelTable tr:first-child th { font-weight:inherit; }
+#levelTable .reached { color:var(--accent); font-weight:bold; }
 #articleList .trash { flex:none; width:36px; height:40px; padding:0; display:grid; place-items:center; opacity:.6; }
 #articleList .trash:hover { opacity:1; }
 .trash::before { content:""; width:16px; height:16px; background:currentColor; mask:center/contain no-repeat

@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import ai, dictionary, storage, wikipedia, words
+from . import ai, dictionary, levels, storage, wikipedia, words
 
 MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
 CSP = (
@@ -128,9 +128,22 @@ def save_article(title, html: bytes):
         "title": title,
         "createdAt": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
         "size": len(html),
+        "levels": levels.score(html.decode("utf-8-sig")),
     }
     store.add_article(meta, html)
     return meta
+
+
+@app.post("/api/articles/{article_id}/levels")
+def score_article(article_id: uuid.UUID):
+    """Scores an article saved before the app did so."""
+    try:
+        html = store.get_article(str(article_id))
+        scores = levels.score(html.decode("utf-8-sig"))
+        store.update_article(str(article_id), {"levels": scores})
+    except storage.NotFound:
+        raise HTTPException(404, "Article not found.") from None
+    return scores
 
 
 class Link(BaseModel):

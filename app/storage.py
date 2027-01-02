@@ -34,6 +34,14 @@ class LocalStorage:
         self._write(self.articles / f"{meta['id']}.html", html)
         self._write(self.articles / f"{meta['id']}.json", json.dumps(meta).encode())
 
+    def update_article(self, article_id, changes):
+        path = self.articles / f"{article_id}.json"
+        try:
+            meta = json.loads(path.read_text("utf-8"))
+        except FileNotFoundError:
+            raise NotFound from None
+        self._write(path, json.dumps({**meta, **changes}).encode())
+
     def get_article(self, article_id) -> bytes:
         try:
             return (self.articles / f"{article_id}.html").read_bytes()
@@ -76,6 +84,14 @@ class GcpStorage:
         # File first, so a listed article always has its content
         self._blob(meta["id"]).upload_from_string(html, content_type="text/plain; charset=utf-8")
         self.db.collection("articles").document(meta["id"]).set(meta)
+
+    def update_article(self, article_id, changes):
+        from google.api_core.exceptions import NotFound as GoogleNotFound
+
+        try:
+            self.db.collection("articles").document(article_id).update(changes)
+        except GoogleNotFound:
+            raise NotFound from None
 
     def get_article(self, article_id) -> bytes:
         from google.api_core.exceptions import NotFound as GoogleNotFound

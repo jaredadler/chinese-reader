@@ -56,10 +56,60 @@ const guard = fn => async (...args) => {
   try { await fn(...args); } catch (err) { status(err.message); }
 };
 
+// ---------- reading level ----------
+const TESTS = {
+  tocfl: ["TOCFL", ["Novice", "A1", "A2", "B1", "B2", "C1", "C2"]],
+  hsk: ["HSK", ["1", "2", "3", "4", "5", "6", "7–9"]],
+};
+// An article's level is the first whose words cover 90% of it
+const reached = score => score.covers.findIndex(percent => percent >= 90);
+const levelNames = ({ levels }) => levels ? Object.entries(TESTS).map(([test, [name, steps]]) =>
+  `${name} ${steps[reached(levels[test])]}`) : [];
+
+function showReadingLevel() {
+  const article = articles.find(a => a.id === chosenId), levels = article?.levels;
+  $("levelDetails").hidden = !levels;
+  if (!levels) return;
+  $("levelText").textContent = levelNames(article).join(", ");
+  const heading = el("tr");
+  for (const [name] of Object.values(TESTS)) {
+    const cell = el("th", "", name);
+    cell.colSpan = 2;
+    heading.append(cell);
+  }
+  $("levelTable").replaceChildren(heading, ...TESTS.hsk[1].map((_, i) => {
+    const row = el("tr");
+    for (const [test, [, steps]] of Object.entries(TESTS)) {
+      const style = i === reached(levels[test]) ? "reached" : "";
+      row.append(el("th", style, steps[i]), el("td", style, `${Math.floor(levels[test].covers[i])}%`));
+    }
+    return row;
+  }));
+  $("levelNote").textContent = "Left out, as on no list (mostly names): " + Object.entries(TESTS)
+    .map(([test, [name]]) => `${Math.round(levels[test].unlisted)}% for ${name}`).join(", ") + ".";
+}
+
+// Articles saved before there were levels get theirs now, one at a time
+let scoring = false;
+async function scoreOldArticles() {
+  if (scoring) return;
+  scoring = true;
+  try {
+    for (const { id } of articles.filter(a => a.levels === undefined)) {
+      const levels = await (await api(`/api/articles/${id}/levels`, { method: "POST" })).json();
+      const article = articles.find(a => a.id === id);   // the list may have been reloaded
+      if (article) article.levels = levels;
+      renderArticles();
+    }
+  } catch {   // tried again next time
+  } finally { scoring = false; }
+}
+
 // ---------- articles ----------
 async function loadArticles() {
   articles = await (await api("/api/articles")).json();
   renderArticles();
+  scoreOldArticles();
 }
 
 function renderArticles() {
@@ -69,6 +119,7 @@ function renderArticles() {
     const row = el("li");
     const open = el("button", "title", a.title);
     open.append(el("small", "", new Date(a.createdAt).toLocaleDateString("sv")));
+    open.append(...levelNames(a).map(name => el("span", "level", name)));
     if (a.id === chosenId) open.ariaCurrent = "true";
     open.onclick = guard(async () => {
       if (narrow.matches) setLibrary(false);
@@ -81,6 +132,7 @@ function renderArticles() {
     return row;
   }));
   if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file or add a Wikipedia link."));
+  showReadingLevel();
 }
 
 async function openArticle(id) {
