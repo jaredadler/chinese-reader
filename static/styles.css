@@ -5,7 +5,7 @@
 [hidden] { display: none !important; }
 body { margin:0; height:100vh; height:100dvh; overflow:hidden; display:flex; flex-direction:column;
   background:var(--bg); color:var(--fg); font:14px/1.5 system-ui, "Noto Sans TC", sans-serif; }
-button, select, [type=url] { font:inherit; padding:5px 10px; border:1px solid var(--border);
+button, select, textarea, [type=url], [type=text] { font:inherit; padding:5px 10px; border:1px solid var(--border);
   border-radius:6px; background:var(--bg); color:var(--fg); cursor:pointer; }
 button:disabled { opacity:.5; cursor:default; }
 [aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:var(--bg); }
@@ -23,6 +23,17 @@ button:disabled { opacity:.5; cursor:default; }
 #sizeRange { flex:0 1 140px; min-width:0; }
 #linkForm { display:flex; gap:6px; margin-bottom:10px; }
 #linkInput { flex:1; min-width:0; cursor:text; }
+#pasteDialog { width:min(600px, calc(100vw - 24px)); max-height:calc(100dvh - 24px); padding:16px;
+  border:1px solid var(--border); border-radius:10px; background:var(--panel); color:var(--fg); }
+#pasteDialog::backdrop { background:#0006; }
+#pasteForm { display:flex; flex-direction:column; gap:12px; }
+#pasteForm h2 { margin:0; font-size:1.15em; }
+#pasteForm :is(textarea, [type=text]) { width:100%; cursor:text; }
+#pasteText { height:min(300px, 40dvh); resize:vertical; }
+#pasteForm label { display:flex; gap:8px; align-items:flex-start; }
+#pasteForm small { display:block; opacity:.75; }
+#pasteForm .buttons { display:flex; justify-content:flex-end; gap:8px; }
+#pasteForm .buttons button { min-height:36px; }
 #articleList { list-style:none; margin:0; padding:0; }
 #articleList li { display:flex; align-items:center; border-radius:6px; }
 #articleList li.empty { padding:8px 0; opacity:.75; }

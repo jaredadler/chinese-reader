@@ -106,15 +106,19 @@ async def _ask_gemini(texts, candidates):
         log.warning("Gemini chose no readings for %d of %d passages", failed, len(jobs))
 
 
-async def annotate(texts):
-    """The same texts, with a code after each character whose reading isn't the usual one."""
+async def annotate(texts, gemini=True):
+    """The same texts, with a code after each character whose reading isn't the usual one.
+
+    Without Gemini, characters the dictionary can't settle keep their usual reading.
+    """
 
     def prepare():
         codes, phrases = _load()
         return codes, [_candidates(text, codes, phrases) for text in texts]
 
     codes, candidates = await asyncio.to_thread(prepare)
-    await _ask_gemini(texts, candidates)
+    if gemini:
+        await _ask_gemini(texts, candidates)
     return [
         "".join(char + (codes[char][c[0]] if c else "") for char, c in zip(text, found))
         for text, found in zip(texts, candidates)

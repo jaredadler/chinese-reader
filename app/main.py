@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import ai, dictionary, levels, storage, wikipedia, words
+from . import ai, dictionary, levels, pasted, storage, wikipedia, words
 
 MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
 CSP = (
@@ -162,6 +162,23 @@ async def import_article(link: Link):
             title, html = await wikipedia.load(link.url)
     except wikipedia.ImportFailed as err:
         raise HTTPException(err.status, str(err)) from None
+    return await asyncio.to_thread(save_article, title[:300], html.encode())
+
+
+class PastedText(BaseModel):
+    title: str = Field("", max_length=300)
+    text: str = Field(max_length=100_000)
+    gemini: bool = True
+
+
+@app.post("/api/articles/text")
+async def add_text(body: PastedText):
+    """Like an import, but of text the reader pasted."""
+    async with importing:
+        made = await pasted.load(body.title, body.text, body.gemini)
+    if not made:
+        raise HTTPException(400, "There is no text to add.")
+    title, html = made
     return await asyncio.to_thread(save_article, title[:300], html.encode())
 
 

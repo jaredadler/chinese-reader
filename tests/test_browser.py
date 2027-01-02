@@ -359,7 +359,7 @@ def test_library(page, tmp_path):
     items, current = page.locator("#articleList li"), page.locator("#articleList [aria-current]")
     opener = page.get_by_role("button", name="Open sidebar")
     closer = page.get_by_role("button", name="Close sidebar")
-    expect(items).to_have_text("No articles yet. Upload an .html file or add a Wikipedia link.")  # open when empty
+    expect(items).to_have_text("No articles yet. Upload an .html file, add a Wikipedia link or paste text.")  # open when empty
     with page.expect_file_chooser():
         page.press_button(page.get_by_role("button", name="Upload article"))
 
@@ -722,3 +722,39 @@ def test_reading_level(page, tmp_path):
     expect(badges).to_have_count(2)
     expect(page.locator("#levelDetails")).to_be_hidden()
     assert page.problems == []
+
+
+def test_paste_text(page):
+    opener, dialog = page.get_by_role("button", name="Paste text", exact=True), page.locator("#pasteDialog")
+    text, add = dialog.get_by_label("Text", exact=True), dialog.get_by_role("button", name="Add")
+    page.press_button(opener)
+    page.press_button(add)  # nothing to add yet
+    expect(dialog).to_be_visible()
+    page.press_button(dialog.get_by_role("button", name="Cancel"))
+    expect(dialog).to_be_hidden()
+
+    page.press_button(opener)
+    text.fill("銀行的長假\n他在銀行工作了十年。\n朋友都說很好。")
+    page.press_button(dialog.get_by_label("Use Gemini"))
+    assert_fits(page)
+    with page.expect_request("**/api/articles/text") as sent:
+        page.press_button(add)
+    assert sent.value.post_data_json["gemini"] is False
+    expect(dialog).to_be_hidden()
+    expect(page.frame_locator("#viewer").locator("p")).to_have_count(2)
+    expect(page.locator("#articleList .title")).to_contain_text("銀行的長假")
+    expect(opener).to_be_enabled()
+    expect(text).to_have_value("")
+
+    # The choice is remembered, and text that couldn't be added isn't lost
+    page.reload()
+    page.route("**/api/articles/text", lambda route: route.fulfill(status=500, json={"detail": "Broken"}))
+    if not opener.is_visible():
+        page.press_button(page.get_by_role("button", name="Open sidebar"))
+    page.press_button(opener)
+    expect(dialog.get_by_label("Use Gemini")).not_to_be_checked()
+    text.fill("再一篇")
+    page.press_button(add)
+    expect(page.locator("#status")).to_have_text("Broken")
+    page.press_button(opener)
+    expect(text).to_have_value("再一篇")

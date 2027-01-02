@@ -4,6 +4,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 
 - Upload `.html` articles and keep them in a library: a sidebar on a computer, a drop-down list on a phone.
 - Or paste a link to a Chinese Wikipedia article: the app fetches it, adds zhuyin and puts it in the library.
+- Or paste the text of any article. Simplified Chinese is converted to traditional.
 - See how hard each article is: its level in TOCFL and HSK is shown in the list, with details under **View**.
 - Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
@@ -14,7 +15,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 
 You deploy your own copy to your own Google Cloud project, and only the Google account you choose can sign in.
 
-**The app doesn't add zhuyin to uploads.** It displays HTML that already has it, for example through an embedded zhuyin font. Such fonts often choose a character's reading with invisible codes (U+E0100 to U+E01EF); the app stores these unchanged and leaves them out of AI requests and exports.
+**The app doesn't add zhuyin to uploaded files.** It displays HTML that already has it, for example through an embedded zhuyin font. Such fonts often choose a character's reading with invisible codes (U+E0100 to U+E01EF); the app stores these unchanged and leaves them out of AI requests and exports.
 
 ## Run it on your computer
 
@@ -169,6 +170,14 @@ Only links to articles on zh.wikipedia.org are accepted. The server asks Wikiped
 
 Article text is from Wikipedia, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); each imported article links to the version used.
 
+## Pasted text
+
+Each line becomes a paragraph, and zhuyin is added as for Wikipedia articles. If you give no title, a short first line becomes the title. Text is limited to 100,000 characters.
+
+- **Gemini** is optional here. With **Use Gemini to choose readings** off, adding the text sends nothing to Gemini, and characters whose reading depends on the sentence show their usual one. Explain still sends what you select.
+- **Simplified Chinese** is converted to Taiwan's characters with [OpenCC](https://github.com/BYVoid/OpenCC) (Apache 2.0). The words themselves stay as written.
+- Check that a site's terms allow your use of its text.
+
 ## Reading levels
 
 Each article gets a TOCFL and an HSK level when it's added. Articles added earlier get theirs the next time you open the app.
@@ -186,6 +195,8 @@ Each article gets a TOCFL and an HSK level when it's added. Articles added earli
 - `app/storage.py`: local and Google Cloud storage
 - `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
 - `app/wikipedia.py`: fetching and cleaning Wikipedia articles
+- `app/pasted.py`: pasted text, and simplified to traditional conversion
+- `app/page.py`: the HTML page made for an annotated article
 - `app/annotate.py`: choosing zhuyin readings
 - `app/levels.py`: estimating an article's reading level
 - `app/words.py`: splitting text into words

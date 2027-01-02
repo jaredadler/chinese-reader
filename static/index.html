@@ -23,6 +23,7 @@
             <input id="linkInput" type="url" required maxlength="2000" aria-label="Wikipedia link" placeholder="Wikipedia link">
             <button id="linkBtn">Add</button>
           </form>
+          <button type="button" id="pasteBtn" class="main-action">Paste text</button>
           <ul id="articleList"></ul>
         </div>
         <div id="viewPane" class="pane" hidden>
@@ -90,6 +91,19 @@
     <button type="button" id="copyBtn" hidden>Copy</button>
   </div>
 
+  <dialog id="pasteDialog" aria-labelledby="pasteHeading">
+    <form id="pasteForm" method="dialog">
+      <h2 id="pasteHeading">Paste text</h2>
+      <input id="pasteTitle" type="text" maxlength="300" aria-label="Title" placeholder="Title (or leave empty to use the first line)">
+      <textarea id="pasteText" required maxlength="100000" aria-label="Text" placeholder="Article text"></textarea>
+      <label><input id="geminiBox" type="checkbox" checked>
+        <span>Use Gemini to choose readings<small>Sends the text to Google. Without it, more characters get the wrong zhuyin.</small></span></label>
+      <div class="buttons">
+        <button type="button" id="pasteCancel">Cancel</button>
+        <button>Add</button>
+      </div>
+    </form>
+  </dialog>
   <script src="/app.js"></script>
 </body>
 </html>
