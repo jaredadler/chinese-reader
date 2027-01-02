@@ -119,7 +119,7 @@ def gemini(monkeypatch):
     async def generate_content(**kwargs):
         types.GenerateContentConfig.model_validate(kwargs["config"])
         state.calls.append(kwargs["contents"])
-        return NS(text=state.reply(kwargs["contents"]))
+        return NS(text=state.reply(kwargs["contents"]), usage_metadata=None)
 
     monkeypatch.setattr(ai, "_client", lambda: NS(aio=NS(models=NS(generate_content=generate_content))))
     return state

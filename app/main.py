@@ -339,6 +339,8 @@ def delete_note(note_id: uuid.UUID):
 
 
 # ---------- dictionary and AI ----------
+# How each button's Gemini requests are labelled in billing and logs
+FEATURES = {"define": "define", "explain": "explain-chinese", "english": "explain-english"}
 AI_LABEL = "Source: Gemini (AI answer, no dictionary entry found)\n"
 
 
@@ -356,7 +358,7 @@ async def explain(body: Explain):
         if entry:
             return Response(entry, media_type="text/plain; charset=utf-8")
         action, label = "explain", AI_LABEL
-    pieces = ai.explain(action, body.text, body.context)
+    pieces = ai.explain(action, body.text, body.context, FEATURES[body.action])
     try:
         # Wait for the first piece, so an early failure is a real error status
         first = await anext(pieces)

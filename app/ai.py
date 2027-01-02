@@ -47,6 +47,31 @@ def _client():
     )
 
 
+def _config(feature, **settings):
+    """The label lets Cloud Billing split the cost of Gemini by feature."""
+    return {
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
+        "thinking_config": {"thinking_level": "LOW"},
+        "labels": {"feature": feature},
+        **settings,
+    }
+
+
+def _log_usage(feature, model, usage):
+    """One line of JSON, which Cloud Run turns into a searchable log entry. Never any text."""
+    if usage:
+        print(json.dumps({
+            "severity": "INFO", "message": "Gemini usage", "feature": feature, "model": model,
+            "input_tokens": usage.prompt_token_count or 0,
+            # Thinking is billed as output
+            "output_tokens": (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+        }), flush=True)
+
+
+def _model():
+    return os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+
+
 def _describe(err):
     code = getattr(err, "code", None)
     if code in (401, 403):
@@ -80,17 +105,14 @@ async def choose_readings(passage, options):
     if os.environ.get("FAKE_AI") == "1":
         return {}
     listed = "\n".join(f"{char}: {', '.join(readings)}" for char, readings in options.items())
+    model = _model()
     try:
         reply = await _client().aio.models.generate_content(
-            model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+            model=model,
             contents=f"{READINGS}\n\nReadings:\n{listed}\n\nPassage:\n{passage}",
-            config={
-                "max_output_tokens": MAX_OUTPUT_TOKENS,
-                "thinking_config": {"thinking_level": "LOW"},
-                "response_mime_type": "application/json",
-                "response_schema": READINGS_SCHEMA,
-            },
+            config=_config("zhuyin", response_mime_type="application/json", response_schema=READINGS_SCHEMA),
         )
+        _log_usage("zhuyin", model, reply.usage_metadata)
         return {item["number"]: item["reading"] for item in json.loads(reply.text)}
     except Exception as err:
         # Type and status only: the message could quote article text
@@ -104,25 +126,27 @@ async def _fake():
         await asyncio.sleep(0.02)
 
 
-async def explain(action, text, context):
-    """Yield reply text. Raises AIError only if nothing has been yielded yet."""
+async def explain(action, text, context, feature):
+    """Yield reply text. Raises AIError only if nothing has been yielded yet.
+
+    The feature is the button that was pressed, to tell costs apart.
+    """
     if os.environ.get("FAKE_AI") == "1":
         async for piece in _fake():
             yield piece
         return
 
     sent = False
-    finish = None
+    finish = usage = None
+    model = _model()
     try:
         stream = await _client().aio.models.generate_content_stream(
-            model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+            model=model,
             contents=build_prompt(action, text, context),
-            config={
-                "max_output_tokens": MAX_OUTPUT_TOKENS,
-                "thinking_config": {"thinking_level": "LOW"},
-            },
+            config=_config(feature),
         )
         async for chunk in stream:
+            usage = chunk.usage_metadata or usage  # each count includes the ones before
             if chunk.candidates and chunk.candidates[0].finish_reason:
                 finish = chunk.candidates[0].finish_reason.name
             if chunk.text:
@@ -141,6 +165,8 @@ async def explain(action, text, context):
             problem = "Gemini returned no reply. It may have blocked this text."
         else:
             return
+    finally:  # also when the reader closes the page midway
+        _log_usage(feature, model, usage)
     if not sent:
         raise AIError(problem)
     yield f"\n\n[error: {problem}]"
