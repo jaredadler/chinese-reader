@@ -1,4 +1,5 @@
 """Routes, security headers and static files."""
+import asyncio
 import re
 import uuid
 from datetime import datetime, timezone
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import ai, dictionary, storage, words
+from . import ai, dictionary, storage, wikipedia, words
 
 MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
 CSP = (
@@ -43,7 +44,9 @@ class Guard:
                 headers["Content-Security-Policy"] = CSP
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Cache-Control"] = (
-                    "no-store" if scope["path"].startswith("/api/") else "no-cache"
+                    "no-store" if scope["path"].startswith("/api/")
+                    else "private, max-age=2592000" if scope["path"].startswith("/fonts/")
+                    else "no-cache"
                 )
             await send(message)
 
@@ -116,14 +119,37 @@ def add_article(file: UploadFile):
         text = html.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise HTTPException(400, "The file is not valid UTF-8.") from None
+    return save_article(article_title(text, name), html)
+
+
+def save_article(title, html: bytes):
     meta = {
         "id": str(uuid.uuid4()),
-        "title": article_title(text, name),
+        "title": title,
         "createdAt": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
         "size": len(html),
     }
     store.add_article(meta, html)
     return meta
+
+
+class Link(BaseModel):
+    url: str = Field(max_length=2000)
+
+
+importing = asyncio.Lock()  # one at a time, to limit memory use
+
+
+@app.post("/api/articles/import")
+async def import_article(link: Link):
+    """Takes up to a few minutes. Saves the article even if the page is closed meanwhile."""
+    try:
+        wikipedia.title_from(link.url)  # refuse a bad link without waiting for the lock
+        async with importing:
+            title, html = await wikipedia.load(link.url)
+    except wikipedia.ImportFailed as err:
+        raise HTTPException(err.status, str(err)) from None
+    return await asyncio.to_thread(save_article, title[:300], html.encode())
 
 
 @app.get("/api/articles/{article_id}")

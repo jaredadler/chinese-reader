@@ -3,6 +3,7 @@
 A private web app for reading zhuyin-annotated Chinese articles on a computer or phone.
 
 - Upload `.html` articles and keep them in a library: a sidebar on a computer, a drop-down list on a phone.
+- Or paste a link to a Chinese Wikipedia article: the app fetches it, adds zhuyin and puts it in the library.
 - Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
 - Read in lines, or in vertical columns from right to left (**View**, then **Vertical**).
@@ -11,7 +12,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 
 You deploy your own copy to your own Google Cloud project, and only the Google account you choose can sign in.
 
-**The app doesn't add zhuyin.** It displays HTML that already has it, for example through an embedded zhuyin font. Such fonts often choose a character's reading with invisible codes (U+E0100 to U+E01EF); the app stores these unchanged and leaves them out of AI requests and exports.
+**The app doesn't add zhuyin to uploads.** It displays HTML that already has it, for example through an embedded zhuyin font. Such fonts often choose a character's reading with invisible codes (U+E0100 to U+E01EF); the app stores these unchanged and leaves them out of AI requests and exports.
 
 ## Run it on your computer
 
@@ -155,11 +156,23 @@ Good to know:
 
 To select whole words on a phone, your server splits the article with [jieba](https://github.com/fxsjy/jieba) (MIT), using its larger dictionary (`app/jieba.txt.gz`) and the words in CC-CEDICT.
 
+## Wikipedia articles
+
+Only links to articles on zh.wikipedia.org are accepted. The server asks Wikipedia's API for the Taiwan version and keeps the headings, text, lists and pictures. Tables, footnotes and reference sections are left out. Pictures load from Wikimedia when you read.
+
+- **Zhuyin** is drawn by [BpmfZihiKaiStd](https://github.com/ButTaiwan/bpmfvs) (`static/fonts/`, licences beside it). The app adds the font's invisible codes to choose each character's reading.
+- **Readings** come from [McBopomofo](https://github.com/openvanilla/McBopomofo)'s dictionary (MIT, `app/phrases.txt.gz` and `app/readings.txt.gz`). Where a character's reading depends on the sentence, Gemini chooses among those the font has, so the article's text is sent to Gemini once. If Gemini fails, those characters show their usual reading.
+- Some readings will be wrong, mostly in names.
+
+Article text is from Wikipedia, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); each imported article links to the version used.
+
 ## Code
 
 - `app/main.py`: routes, validation and security headers
 - `app/storage.py`: local and Google Cloud storage
 - `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
+- `app/wikipedia.py`: fetching and cleaning Wikipedia articles
+- `app/annotate.py`: choosing zhuyin readings
 - `app/words.py`: splitting text into words
 - `app/ai.py`: prompts and Gemini streaming
 - `static/`: the page, in plain HTML, CSS and JavaScript

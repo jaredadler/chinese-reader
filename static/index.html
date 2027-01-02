@@ -19,6 +19,10 @@
         <div id="articlesPane" class="pane">
           <button type="button" id="uploadBtn" class="main-action">Upload article</button>
           <input id="fileInput" type="file" accept=".html,.htm" hidden>
+          <form id="linkForm">
+            <input id="linkInput" type="url" required maxlength="2000" aria-label="Wikipedia link" placeholder="Wikipedia link">
+            <button id="linkBtn">Add</button>
+          </form>
           <ul id="articleList"></ul>
         </div>
         <div id="viewPane" class="pane" hidden>

@@ -80,7 +80,7 @@ function renderArticles() {
     row.append(open, del);
     return row;
   }));
-  if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file to start."));
+  if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file or add a Wikipedia link."));
 }
 
 async function openArticle(id) {
@@ -121,6 +121,29 @@ $("fileInput").onchange = guard(async e => {
   if (narrow.matches) setLibrary(false);
   await loadArticles();
   await openArticle(saved.id);
+});
+
+// The server fetches the article and adds zhuyin. Keep reading meanwhile.
+$("linkForm").onsubmit = guard(async e => {
+  e.preventDefault();
+  const input = $("linkInput"), button = $("linkBtn");
+  input.disabled = button.disabled = true;
+  button.textContent = "Adding...";
+  status("Adding the article and its zhuyin. This can take a few minutes...");
+  try {
+    const saved = await (await api("/api/articles/import", json("POST", { url: input.value }))).json();
+    input.value = "";
+    await loadArticles();
+    status(`Added "${saved.title}".`);
+    if (!chosenId) await openArticle(saved.id);
+  } catch (err) {
+    // fetch itself fails with a TypeError when the connection drops
+    throw err instanceof TypeError
+      ? new Error("The connection was lost. The article may still arrive: reload in a few minutes.") : err;
+  } finally {
+    input.disabled = button.disabled = false;
+    button.textContent = "Add";
+  }
 });
 
 async function deleteArticle(a) {
@@ -171,7 +194,8 @@ function styleArticle() {
     ${vertical ? `
     html, body { writing-mode:vertical-rl !important; width:auto !important; height:auto !important;
       max-width:none !important; max-height:none !important; }
-    reader-number { text-orientation:upright; }
+    /* Zhuyin fonts swap in digits drawn sideways for vertical text: turn that off */
+    reader-number { text-orientation:upright; font-feature-settings:"vert" 0; }
     html { overscroll-behavior:none; }   /* a swipe past the end is not "back" */
     body { padding:1em 1em 72px !important; }   /* the action bar fits below the columns */
     img { max-width:90vw !important; max-height:calc(100vh - 110px) !important; width:auto; }` : ""}
