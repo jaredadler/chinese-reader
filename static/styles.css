@@ -17,6 +17,7 @@ button:disabled { opacity:.5; cursor:default; }
 .library-body { flex:1; min-height:0; display:flex; }
 .no-library .library-body, .no-library #library [data-tab], #currentTitle, #backdrop { display:none; }
 .main-action { width:100%; min-height:36px; margin-bottom:10px; }
+.pair { display:flex; gap:6px; }
 #zhuyinOption { display:grid; grid-template-columns:auto minmax(0,140px); }
 #zhuyinText { grid-column:1 / -1; margin-top:-10px; font-size:.85em; opacity:.75; }
 .option { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
@@ -30,6 +31,14 @@ button:disabled { opacity:.5; cursor:default; }
 #pasteForm h2 { margin:0; font-size:1.15em; }
 #pasteForm :is(textarea, [type=text]) { width:100%; cursor:text; }
 #pasteText { height:min(300px, 40dvh); resize:vertical; }
+#photoList { display:flex; flex-wrap:wrap; gap:8px; }
+#photoList > div { position:relative; }
+#photoList > .large { width:100%; }
+#photoList .photo { display:block; padding:0; overflow:hidden; cursor:zoom-in; }
+#photoList img { display:block; height:90px; }
+#photoList .large .photo { width:100%; cursor:zoom-out; }
+#photoList .large img { width:100%; height:auto; }
+#photoList .remove { position:absolute; top:4px; right:4px; width:32px; height:32px; padding:0; }
 #pasteForm label { display:flex; gap:8px; align-items:flex-start; }
 #pasteForm small { display:block; opacity:.75; }
 #pasteForm .buttons { display:flex; justify-content:flex-end; gap:8px; }

@@ -359,7 +359,7 @@ def test_library(page, tmp_path):
     items, current = page.locator("#articleList li"), page.locator("#articleList [aria-current]")
     opener = page.get_by_role("button", name="Open sidebar")
     closer = page.get_by_role("button", name="Close sidebar")
-    expect(items).to_have_text("No articles yet. Upload an .html file, add a Wikipedia link or paste text.")  # open when empty
+    expect(items).to_have_text("No articles yet. Upload an .html file, add a Wikipedia link, paste text or read a photo.")  # open when empty
     with page.expect_file_chooser():
         page.press_button(page.get_by_role("button", name="Upload article"))
 
@@ -758,3 +758,40 @@ def test_paste_text(page):
     expect(page.locator("#status")).to_have_text("Broken")
     page.press_button(opener)
     expect(text).to_have_value("再一篇")
+
+
+def test_photo(page, tmp_path):
+    photo = tmp_path / "photo.png"
+    page.screenshot(path=photo)
+    dialog, text, badge = page.locator("#pasteDialog"), page.locator("#pasteText"), page.locator("#photoList img")
+    with page.expect_file_chooser():
+        page.press_button(page.get_by_role("button", name="Photo", exact=True))
+    with page.expect_response("**/api/photos/text") as reply:
+        page.locator("#photoInput").set_input_files([photo, photo])
+    assert reply.value.ok
+    expect(dialog).to_be_visible()
+    expect(page.locator("#pasteHeading")).to_have_text("Check the text")
+    expect(badge).to_have_count(2)
+    assert text.input_value().count("測試照片") == 2
+    small = badge.first.bounding_box()["width"]
+    page.press_button(page.locator("#photoList .photo").first)
+    assert badge.first.bounding_box()["width"] > small
+    assert_fits(page)
+    page.press_button(page.get_by_role("button", name="Remove photo 2"))
+    expect(badge).to_have_count(1)
+
+    text.fill("展覽說明\n他在銀行工作。")
+    page.press_button(dialog.get_by_role("button", name="Add"))
+    image = page.frame_locator("#viewer").locator("figure img")
+    expect(image).to_have_count(1)
+    assert page.evaluate("viewer.contentDocument.querySelector('figure img').naturalWidth") > 0
+    expect(page.locator("#articleList .title")).to_contain_text("展覽說明")
+    expect(badge).to_have_count(0)
+    assert page.problems == []
+
+    # Not a photo
+    broken = tmp_path / "broken.jpg"
+    broken.write_text("x")
+    page.locator("#photoInput").set_input_files(broken)
+    expect(page.locator("#status")).to_contain_text("can't be opened")
+    expect(dialog).to_be_hidden()
