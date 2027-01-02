@@ -156,6 +156,7 @@ def test_reading_flow(page):
     assert body["context"].startswith("他在銀行工作了十年")
     assert VS not in body["text"] + body["context"]
     expect(page.locator("#aiOutput")).to_contain_text("ㄧㄣˊ ㄏㄤˊ\n1. bank")
+    expect(page.locator("#aiOutput .source")).to_have_text("Source: CC-CEDICT (CC BY-SA 4.0)")
 
     # A later answer replaces the dictionary entry
     deselect(page)
@@ -170,7 +171,7 @@ def test_reading_flow(page):
     mark = article.locator("mark.user-hl")
     expect(mark).to_have_text(f"銀行{VS}")  # the code stays with its character
     note = page.locator("#notesPane .box")
-    saved = re.compile(r"\[Define\]\nㄧㄣˊ ㄏㄤˊ\n1\. bank.*\[Explain 中\]\n.*test reply\.", re.S)
+    saved = re.compile(r"\[Define\]\nSource: CC-CEDICT[^\n]*\nㄧㄣˊ ㄏㄤˊ\n1\. bank.*\[Explain 中\]\n.*test reply\.", re.S)
     expect(note).to_contain_text(saved)
 
     # So is one made after highlighting
