@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
@@ -252,8 +252,18 @@ class Texts(BaseModel):
 
 @app.post("/api/words")
 def split_words(body: Texts):
-    """The length of each word, in characters, for each text."""
-    return [[len(word) for word in words.split(text)] for text in body.texts]
+    """For each text, the length of each word in characters, and how common the word is."""
+    split = [words.split(text) for text in body.texts]
+    return {
+        "lengths": [[len(word) for word in text] for text in split],
+        "ranks": [[words.rank(word) for word in text] for text in split],
+    }
+
+
+@app.get("/fonts/BpmfZihiKaiStd.woff2")
+def old_font():
+    """Articles added before the font was changed still ask for it by this name."""
+    return RedirectResponse("/fonts/BpmfReaderKai.woff2")
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True))
