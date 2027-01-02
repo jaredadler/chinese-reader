@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 import httpx
 from bs4 import BeautifulSoup, Comment, NavigableString
 
-from . import annotate
+from . import annotate, page
 
 API = "https://zh.wikipedia.org/w/api.php"
 AGENT = "ZhuyinReader/1.0 (self-hosted reading app)"
@@ -25,22 +25,6 @@ SKIP_SECTIONS = {
     "注釋", "註釋", "注解", "註解", "腳註", "參見", "參看", "相關條目", "參考", "參考文獻", "參考資料",
     "參考書目", "資料來源", "來源", "延伸閱讀", "外部連結", "外部鏈接",
 }
-PAGE = """<!doctype html>
-<html lang="zh-Hant-TW">
-<head><meta charset="utf-8"><title>{title}</title>
-<style>
-@font-face {{ font-family:"BpmfZihiKaiStd"; src:url("/fonts/BpmfReaderKai.woff2") format("woff2"); }}
-body {{ font-family:"BpmfZihiKaiStd", "Noto Sans TC", sans-serif; }}
-figure {{ margin:1em 0; }}
-figcaption, footer {{ font-size:.8em; }}
-</style></head>
-<body>
-<h1>{heading}</h1>
-{body}
-<footer><p>{source}<br>{url}</p></footer>
-</body>
-</html>
-"""
 
 
 class ImportFailed(Exception):
@@ -179,6 +163,6 @@ async def load(url):
         for node in nodes:
             node.replace_with(NavigableString("".join(next(pieces) for _ in node)))
 
-    return title, PAGE.format(
-        title=html.escape(title), heading=html.escape(heading), body=root.decode_contents(),
-        source=html.escape(credit), url=f"https://zh.wikipedia.org/?oldid={int(version)}")
+    source = f"{html.escape(credit)}<br>https://zh.wikipedia.org/?oldid={int(version)}"
+    return title, page.render(
+        title, heading, f"{root.decode_contents()}\n<footer><p>{source}</p></footer>")

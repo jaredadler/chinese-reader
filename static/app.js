@@ -131,7 +131,7 @@ function renderArticles() {
     row.append(open, del);
     return row;
   }));
-  if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file or add a Wikipedia link."));
+  if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file, add a Wikipedia link or paste text."));
   showReadingLevel();
 }
 
@@ -179,26 +179,53 @@ $("fileInput").onchange = guard(async e => {
   await openArticle(saved.id);
 });
 
-// The server fetches the article and adds zhuyin. Keep reading meanwhile.
+// The server adds zhuyin, which can take a while. Keep reading meanwhile.
+async function addArticle(path, body) {
+  status("Adding the article and its zhuyin. This can take a few minutes...");
+  let saved;
+  try {
+    saved = await (await api(path, json("POST", body))).json();
+  } catch (err) {
+    // fetch itself fails with a TypeError when the connection drops
+    throw err instanceof TypeError
+      ? new Error("The connection was lost. The article may still arrive: reload in a few minutes.") : err;
+  }
+  await loadArticles();
+  status(`Added "${saved.title}".`);
+  if (!chosenId) await openArticle(saved.id);
+}
+
 $("linkForm").onsubmit = guard(async e => {
   e.preventDefault();
   const input = $("linkInput"), button = $("linkBtn");
   input.disabled = button.disabled = true;
   button.textContent = "Adding...";
-  status("Adding the article and its zhuyin. This can take a few minutes...");
   try {
-    const saved = await (await api("/api/articles/import", json("POST", { url: input.value }))).json();
+    await addArticle("/api/articles/import", { url: input.value });
     input.value = "";
-    await loadArticles();
-    status(`Added "${saved.title}".`);
-    if (!chosenId) await openArticle(saved.id);
-  } catch (err) {
-    // fetch itself fails with a TypeError when the connection drops
-    throw err instanceof TypeError
-      ? new Error("The connection was lost. The article may still arrive: reload in a few minutes.") : err;
   } finally {
     input.disabled = button.disabled = false;
     button.textContent = "Add";
+  }
+});
+
+$("pasteBtn").onclick = () => $("pasteDialog").showModal();
+$("pasteCancel").onclick = () => $("pasteDialog").close();
+try { $("geminiBox").checked = localStorage.getItem("gemini") !== "no"; } catch {}
+$("geminiBox").onchange = e => {
+  try { localStorage.setItem("gemini", e.target.checked ? "yes" : "no"); } catch {}
+};
+$("pasteForm").onsubmit = guard(async () => {   // this also closes the dialog
+  const button = $("pasteBtn");
+  button.disabled = true;
+  button.textContent = "Adding...";
+  try {   // after an error the text is still there, to try again
+    await addArticle("/api/articles/text",
+      { title: $("pasteTitle").value, text: $("pasteText").value, gemini: $("geminiBox").checked });
+    $("pasteTitle").value = $("pasteText").value = "";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Paste text";
   }
 });
 
