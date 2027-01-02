@@ -142,12 +142,26 @@ def test_words(client):
     def split(*texts):
         res = client.post("/api/words", json={"texts": texts})
         assert res.status_code == 200
-        return res.json()
+        return res.json()["lengths"]
 
     assert split("台灣的半導體產業，\n畫蛇添足", "", "𠮷〇 ab銀行") == [
         [2, 1, 3, 2, 1, 1, 4], [], [1, 1, 1, 2, 2]]
     for text in ("他在 ABC-12 銀行，3.5%\r\n𠮷野家〇〇\t…", "研究生命的起源" * 50):
         assert sum(split(text)[0]) == len(text)
+
+
+def test_common_words(client):
+    ranks = client.post("/api/words", json={"texts": ["我的臺灣，畫蛇添足", ""]}).json()["ranks"]
+    assert ranks[1] == [] and len(ranks[0]) == 5
+    assert ranks[0][1] == 1 and 0 < ranks[0][2] < 500 and ranks[0][3:] == [0, 0]
+    assert words.rank("銀行") == 1288
+    assert words.rank("國民政府") == max(words.rank("國民"), words.rank("政府")) > 0
+    assert words.rank("辛亥革命") == 0 < words.rank("革命")
+
+
+def test_old_font_address(client):
+    res = client.get("/fonts/BpmfZihiKaiStd.woff2", follow_redirects=False)
+    assert res.status_code == 307 and res.headers["location"] == "/fonts/BpmfReaderKai.woff2"
 
 
 def test_saved_words_match(tmp_path, monkeypatch):

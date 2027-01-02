@@ -29,7 +29,7 @@ PAGE = """<!doctype html>
 <html lang="zh-Hant-TW">
 <head><meta charset="utf-8"><title>{title}</title>
 <style>
-@font-face {{ font-family:"BpmfZihiKaiStd"; src:url("/fonts/BpmfZihiKaiStd.woff2") format("woff2"); }}
+@font-face {{ font-family:"BpmfZihiKaiStd"; src:url("/fonts/BpmfReaderKai.woff2") format("woff2"); }}
 body {{ font-family:"BpmfZihiKaiStd", "Noto Sans TC", sans-serif; }}
 figure {{ margin:1em 0; }}
 figcaption, footer {{ font-size:.8em; }}

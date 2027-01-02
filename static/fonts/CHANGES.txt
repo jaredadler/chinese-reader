@@ -1,0 +1,4 @@
+BpmfReaderKai.woff2 is BpmfZihiKaiStd-Regular.ttf from https://github.com/ButTaiwan/bpmfvs, changed:
+- renamed, and compressed as WOFF2
+- its ss10 feature (no zhuyin) covers every reading of a character, not only the usual one
+scripts/build-font.py makes these changes. The original's licences, in this folder, apply.

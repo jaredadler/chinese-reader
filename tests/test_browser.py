@@ -14,12 +14,17 @@ from playwright.sync_api import expect
 ROOT = Path(__file__).parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "article.html"
 VS = "\U000e01e0"
-# The server first builds its word list, which the container has ready made
 expect.set_options(timeout=15_000)
 
 
+@pytest.fixture(scope="session")
+def word_list():
+    """Builds the word list once, as the Dockerfile does, or every server would."""
+    subprocess.run([sys.executable, "-m", "app.words"], cwd=ROOT, check=True)
+
+
 @pytest.fixture
-def server(tmp_path):
+def server(tmp_path, word_list):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -282,7 +287,7 @@ def test_tap_selects_whole_words(page, tmp_path):
     with page.expect_response("**/api/words") as reply:
         upload(page, html)
     assert reply.value.ok
-    while not page.evaluate("wordLengths.size"):
+    while not page.evaluate("blockWords.size"):
         page.wait_for_timeout(50)
     preview = page.locator("#selectedPreview")
     for word in ("台灣", "半導體", "產業", "畫蛇添足", "研究", "生命", "的"):
@@ -519,7 +524,7 @@ def test_numbers_in_vertical_text(page, tmp_path):
 
     def loaded():
         for _ in range(100):  # the server's words arrive last
-            if page.evaluate("articleId && (!touch || wordLengths.size)"):
+            if page.evaluate("articleId && (!touch || blockWords.size)"):
                 return
             page.wait_for_timeout(200)
 
@@ -593,7 +598,7 @@ def test_add_from_link(page):
 def test_zhuyin_font(page, tmp_path):
     html = tmp_path / "zhuyin.html"
     html.write_text(
-        "<style>@font-face { font-family:Z; src:url(/fonts/BpmfZihiKaiStd.woff2) } body { font-family:Z }</style>"
+        "<style>@font-face { font-family:Z; src:url(/fonts/BpmfReaderKai.woff2) } body { font-family:Z }</style>"
         "<h1>字</h1><p id=p>1887年NATO</p>", "utf-8")
     upload(page, html)
     page.evaluate("setVertical(true)")
@@ -604,3 +609,76 @@ def test_zhuyin_font(page, tmp_path):
     assert point(page, "#p", 1)[1] - point(page, "#p", 0)[1] > 0.9 * size
     assert point(page, "#p", 6)[1] - point(page, "#p", 5)[1] < 0.9 * size
     assert page.problems == []
+
+
+def test_zhuyin_level(page, tmp_path):
+    html = tmp_path / "level.html"
+    html.write_text(
+        "<style>@font-face { font-family:BpmfX; src:url(/fonts/BpmfReaderKai.woff2) } body { font-family:BpmfX }</style>"
+        "<h1>字</h1><p id=p>他的校長\U000e01e1在<b>銀</b>行\U000e01e1工作，2027年畫蛇添足。</p>"
+        + "<p>他的校長在銀行工作，畫蛇添足。</p>" * 30, "utf-8")
+    upload(page, html)
+
+    def ready():
+        for _ in range(100):
+            if page.evaluate("articleId && blockWords.size"):
+                return
+            page.wait_for_timeout(200)
+        raise AssertionError("no words")
+
+    def hidden():
+        return page.evaluate("""[...viewer.contentDocument.querySelectorAll("#p reader-word")]
+            .filter(e => getComputedStyle(e).fontFeatureSettings.includes("ss10"))
+            .map(e => clean(e.textContent)).join("")""")
+
+    def text():
+        return page.evaluate("viewer.contentDocument.body.textContent")
+
+    def slide(to):
+        page.evaluate("n => { $('zhuyinRange').value = n; $('zhuyinRange').oninput(); }", to)
+
+    ready()
+    height = "viewer.contentDocument.documentElement.scrollHeight"
+    page.evaluate("viewer.contentDocument.fonts.ready.then(() => 0)")
+    before, place, tall = text(), point(page, "#p", 3), page.evaluate(height)
+    select(page, "#p", 2, 7)
+    page.press_button(page.get_by_role("button", name="Highlight", exact=True))
+    expect(page.locator("#noteCount")).to_have_text("1")
+    assert hidden() == ""
+
+    found = []
+    for n in range(8):
+        slide(n)
+        found.append(hidden())
+        assert text() == before
+    assert "他的" in found[1] and "銀行" not in found[2] and "銀行" in found[3]
+    assert "畫蛇添足" not in found[6] and found[7] == "他的校長在銀行工作年畫蛇添足"
+    assert all(set(a) <= set(b) for a, b in zip(found, found[1:]))
+    page.evaluate("viewer.contentDocument.fonts.ready.then(() => 0)")
+    # Nothing moves, but for rounding
+    assert point(page, "#p", 3) == pytest.approx(place, abs=1) and page.evaluate(height) == tall
+    slide(0)
+    assert hidden() == ""
+
+    # Remembered, and the highlight is still in its place
+    slide(3)
+    page.reload()
+    ready()
+    page.wait_for_timeout(300)
+    assert hidden() == found[3]
+    marked = page.evaluate("""[...viewer.contentDocument.querySelectorAll("mark.user-hl")]
+        .map(e => e.textContent).join("")""")
+    assert marked and marked == page.evaluate(
+        "([a, b]) => viewer.contentDocument.querySelector('#p').textContent.slice(a, b)", [2, 7])
+    page.evaluate("showPane('viewPane')")
+    expect(page.locator("#zhuyinText")).to_have_text("Not on the 2,000 most common words")
+    assert_fits(page)
+    assert page.problems == []
+
+
+def test_zhuyin_level_without_zhuyin(page, tmp_path):
+    html = tmp_path / "plain.html"
+    html.write_text("<h1>字</h1><p>他在銀行工作</p>", "utf-8")
+    upload(page, html)
+    expect(page.locator("#zhuyinRange")).to_be_disabled()
+    expect(page.locator("#zhuyinText")).to_have_text("This article has no zhuyin")

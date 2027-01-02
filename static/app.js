@@ -102,6 +102,10 @@ async function openArticle(id) {
     bindSelection();
     bindScrolling(viewer.contentDocument);
     notes.filter(n => n.articleId === id).forEach(paint);
+    showLevel();
+    loadWords(viewer.contentDocument).then(setZhuyin).catch(() => {
+      if (seq === openSeq && level()) status("Could not hide zhuyin. Reload to try again.");
+    });
     status("");
   };
   viewer.srcdoc = html;
@@ -189,6 +193,8 @@ function styleArticle() {
       color:${css.getPropertyValue("--fg")} !important; }
     body { font-size:${$("sizeRange").value}pt !important; max-width:34em !important;
       margin:0 auto !important; padding:1em 1em 5em !important; line-height:1.9 !important; }
+    /* Without rounded widths, text stays in place when zhuyin is hidden */
+    body { text-rendering:geometricPrecision; }
     p, li { text-align:start !important; }
     img { max-width:100% !important; height:auto; }
     ${vertical ? `
@@ -205,6 +211,69 @@ function styleArticle() {
     ::highlight(reader-selection) { background:${css.getPropertyValue("--accent")}; color:#fff; }` : ""}`;
 }
 $("sizeRange").oninput = styleArticle;
+
+// Zhuyin can be hidden on common words. Each word is wrapped once, with the first slider
+// position that hides it; after that the slider only changes the style. The font draws
+// characters without zhuyin at the same width (ss10), so neither text nor layout changes.
+const COMMON = [0, 500, 1000, 2000, 3000, 5000, 10000, Infinity];
+const level = () => +$("zhuyinRange").value;
+const hasZhuyin = doc => /[\u{E01E1}-\u{E01EF}]/u.test(doc.body.textContent) ||
+  [...doc.querySelectorAll("body, p")].some(e => /bpmf|bopomofo|zhuyin/i.test(getComputedStyle(e).fontFamily));
+
+function wrapWords() {
+  for (const [block, { lengths, ranks }] of blockWords) {
+    const steps = lengths.flatMap((length, i) =>   // one for each character
+      Array(length).fill(ranks[i] ? COMMON.findIndex(n => ranks[i] <= n) : COMMON.length - 1));
+    const pieces = [];   // neighbours with the same step go together
+    unitsIn(block).forEach((unit, i) => {
+      const step = /\p{Script=Han}/u.test(unit.char) && steps[i], last = pieces.at(-1);
+      if (!step) return;
+      if (last?.node === unit.node && last.step === step && last.end === unit.start) last.end = unit.end;
+      else pieces.push({ ...unit, step });
+    });
+    for (const { node, start, end, step } of pieces.reverse()) {   // last first, so positions stay right
+      const text = node.splitText(start);
+      text.splitText(end - start);
+      const wrapper = block.ownerDocument.createElement("reader-word");
+      wrapper.dataset.step = step;
+      text.replaceWith(wrapper);
+      wrapper.append(text);
+    }
+  }
+}
+
+function showLevel() {
+  const usable = !articleId || hasZhuyin(viewer.contentDocument), n = COMMON[level()];
+  $("zhuyinRange").disabled = !usable;
+  $("zhuyinRange").ariaValueText = $("zhuyinText").textContent =
+    !usable ? "This article has no zhuyin" : !n ? "On every word" : n === Infinity ? "None"
+      : `Not on the ${n.toLocaleString("en")} most common words`;
+}
+
+function setZhuyin() {
+  showLevel();
+  const doc = viewer.contentDocument;
+  if (!articleId || !blockWords.size || $("zhuyinRange").disabled) return;
+  let style = doc.getElementById("reader-zhuyin");
+  if (!style) {
+    if (!level()) return;
+    wrapWords();
+    style = doc.createElement("style");
+    style.id = "reader-zhuyin";
+    // An uploaded article's own font may not be able to hide every reading
+    style.textContent = `
+      @font-face { font-family:"Bpmf Reader Kai"; src:url("/fonts/BpmfReaderKai.woff2") format("woff2"); }
+      ${COMMON.slice(1).map((_, i) => `html[data-zhuyin~="${i + 1}"] reader-word[data-step="${i + 1}"]`)} {
+        font-family:"Bpmf Reader Kai", "Noto Sans TC", sans-serif; font-feature-settings:"ss10"; }`;
+    doc.head.append(style);
+  }
+  doc.documentElement.dataset.zhuyin = COMMON.slice(1, level() + 1).map((_, i) => i + 1).join(" ");
+}
+$("zhuyinRange").oninput = () => {
+  setZhuyin();
+  try { localStorage.setItem("zhuyin", level()); } catch {}
+};
+try { $("zhuyinRange").value = localStorage.getItem("zhuyin") || 0; } catch {}
 
 // Switching between lines and columns keeps your place: the paragraph at the reading
 // edge (the top, or the right in columns) and how far into it you were
@@ -291,10 +360,7 @@ function clearSelection() {
 
 function bindSelection() {
   const doc = viewer.contentDocument;
-  if (touch) {
-    loadWords(doc).catch(() => {});
-    return bindTouch(doc);
-  }
+  if (touch) return bindTouch(doc);
   let timer;
   doc.addEventListener("selectionchange", () => {
     clearTimeout(timer);
@@ -339,9 +405,9 @@ function choose(doc, range, text) {
 //
 // The server splits the article into words, because Chrome on Android splits Chinese
 // into single characters. Until its answer arrives the browser's splitter is used.
-let wordLengths = new Map();   // block -> the length of each of its words, in characters
+let blockWords = new Map();   // block -> { lengths, ranks } of its words; rank 1 is the most common, 0 is rare
 const blockOf = node =>
-  node.parentElement.closest(BLOCKS) || node.parentElement.closest(":not(mark.user-hl, reader-number)");
+  node.parentElement.closest(BLOCKS) || node.parentElement.closest(":not(mark.user-hl, reader-number, reader-word)");
 function unitsIn(block) {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   const all = [];
@@ -349,16 +415,16 @@ function unitsIn(block) {
   return all;
 }
 async function loadWords(doc) {
-  wordLengths = new Map();
+  blockWords = new Map();
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   const found = new Set();
   while (walker.nextNode())
     if (/\p{Script=Han}/u.test(walker.currentNode.data)) found.add(blockOf(walker.currentNode));
   const blocks = [...found];
   const texts = blocks.map(b => unitsIn(b).map(u => u.char).join(""));
-  const lengths = await (await api("/api/words", json("POST", { texts }))).json();
+  const { lengths, ranks } = await (await api("/api/words", json("POST", { texts }))).json();
   if (doc === viewer.contentDocument)
-    wordLengths = new Map(blocks.map((b, i) => [b, lengths[i]]));
+    blockWords = new Map(blocks.map((b, i) => [b, { lengths: lengths[i], ranks: ranks[i] }]));
 }
 const segmenter = window.Intl?.Segmenter && new Intl.Segmenter("zh-Hant", { granularity: "word" });
 
@@ -396,7 +462,7 @@ function wordAround(doc, unit) {
   const block = blockOf(unit.node);
   const all = unitsIn(block);
   const index = all.findIndex(u => u.node === unit.node && u.start === unit.start);
-  const lengths = wordLengths.get(block) || (segmenter
+  const lengths = blockWords.get(block)?.lengths || (segmenter
     ? [...segmenter.segment(all.map(u => u.char).join(""))].map(s => [...s.segment].length)
     : all.map(() => 1));
   let pos = 0;

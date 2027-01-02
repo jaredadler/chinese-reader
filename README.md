@@ -7,6 +7,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 - Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
 - Read in lines, or in vertical columns from right to left (**View**, then **Vertical**).
+- Hide zhuyin on words you know: the **Zhuyin** slider under **View** goes from every word, through the 500 to 10,000 most common, to none.
 - On a phone, tap a word to select it, or hold and slide to select a passage.
 - Highlight text. Highlights and answers sync between devices and export to Markdown.
 
@@ -160,8 +161,9 @@ To select whole words on a phone, your server splits the article with [jieba](ht
 
 Only links to articles on zh.wikipedia.org are accepted. The server asks Wikipedia's API for the Taiwan version and keeps the headings, text, lists and pictures. Tables, footnotes and reference sections are left out. Pictures load from Wikimedia when you read.
 
-- **Zhuyin** is drawn by [BpmfZihiKaiStd](https://github.com/ButTaiwan/bpmfvs) (`static/fonts/`, licences beside it). The app adds the font's invisible codes to choose each character's reading.
+- **Zhuyin** is drawn by [BpmfZihiKaiStd](https://github.com/ButTaiwan/bpmfvs) (`static/fonts/`, licences beside it). The app adds the font's invisible codes to choose each character's reading. The copy here, `BpmfReaderKai.woff2`, is changed so that zhuyin can be hidden on every reading (see `scripts/build-font.py`).
 - **Readings** come from [McBopomofo](https://github.com/openvanilla/McBopomofo)'s dictionary (MIT, `app/phrases.txt.gz` and `app/readings.txt.gz`). Where a character's reading depends on the sentence, Gemini chooses among those the font has, so the article's text is sent to Gemini once. If Gemini fails, those characters show their usual reading.
+- **Common words** for the Zhuyin slider are the 10,000 with the highest counts in McBopomofo's `phrase.occ` (`app/common_words.txt`).
 - Some readings will be wrong, mostly in names.
 
 Article text is from Wikipedia, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); each imported article links to the version used.
