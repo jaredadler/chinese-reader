@@ -200,6 +200,7 @@ function styleArticle() {
     ${vertical ? `
     html, body { writing-mode:vertical-rl !important; width:auto !important; height:auto !important;
       max-width:none !important; max-height:none !important; }
+    body { line-height:2.2 !important; }   /* columns look closer together than lines */
     /* Zhuyin fonts swap in digits drawn sideways for vertical text: turn that off */
     reader-number { text-orientation:upright; font-feature-settings:"vert" 0; }
     html { overscroll-behavior:none; }   /* a swipe past the end is not "back" */
@@ -247,7 +248,7 @@ function showLevel() {
   $("zhuyinRange").disabled = !usable;
   $("zhuyinRange").ariaValueText = $("zhuyinText").textContent =
     !usable ? "This article has no zhuyin" : !n ? "On every word" : n === Infinity ? "None"
-      : `Not on the ${n.toLocaleString("en")} most common words`;
+      : `Excluding ${n.toLocaleString("en")} most common words`;
 }
 
 function setZhuyin() {
@@ -293,16 +294,20 @@ function setVertical(on) {
 
   vertical = on;
   $("verticalBtn").ariaPressed = on;
+  $("horizontalBtn").ariaPressed = !on;
   styleArticle();
   if (!block) return;
   const [newStart, newLength] = edges(block);
   const by = newStart + part * newLength;
   win.scrollBy(vertical ? { left: -by, behavior: "instant" } : { top: by, behavior: "instant" });
 }
-$("verticalBtn").onclick = () => {
-  setVertical(!vertical);
-  try { localStorage.setItem("vertical", vertical ? "1" : ""); } catch {}
-};
+function chooseVertical(on) {
+  if (on === vertical) return;
+  setVertical(on);
+  try { localStorage.setItem("vertical", on ? "1" : ""); } catch {}
+}
+$("verticalBtn").onclick = () => chooseVertical(true);
+$("horizontalBtn").onclick = () => chooseVertical(false);
 
 // Columns scroll sideways, so make the wheel and the paging keys do that
 function bindScrolling(doc) {

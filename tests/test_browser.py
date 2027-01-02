@@ -426,12 +426,16 @@ def test_vertical_text(page, tmp_path):
     long.write_text(style + "<h1>長文</h1>" + "".join(
         f"<p id=p{i}>{'他在銀行工作了十年，終於決定休一個長假。' * 8}</p>" for i in range(40)), "utf-8")
     article = upload(page, long)
-    button = page.locator("#verticalBtn")
+    button, other = page.locator("#verticalBtn"), page.locator("#horizontalBtn")
     view = page.locator("#viewer")
 
     def switch():
         page.press_button(page.locator("[data-tab=viewPane]"))
-        page.press_button(button)
+        on, off = (other, button) if button.get_attribute("aria-pressed") == "true" else (button, other)
+        for _ in range(2):  # the second press changes nothing
+            page.press_button(on)
+            expect(on).to_have_attribute("aria-pressed", "true")
+            expect(off).to_have_attribute("aria-pressed", "false")
         if page.is_phone:
             page.press_button(page.get_by_role("button", name="Close sidebar"))
 
@@ -671,7 +675,7 @@ def test_zhuyin_level(page, tmp_path):
     assert marked and marked == page.evaluate(
         "([a, b]) => viewer.contentDocument.querySelector('#p').textContent.slice(a, b)", [2, 7])
     page.evaluate("showPane('viewPane')")
-    expect(page.locator("#zhuyinText")).to_have_text("Not on the 2,000 most common words")
+    expect(page.locator("#zhuyinText")).to_have_text("Excluding 2,000 most common words")
     assert_fits(page)
     assert page.problems == []
 
