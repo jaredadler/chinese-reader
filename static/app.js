@@ -200,6 +200,7 @@ function styleArticle() {
     ${vertical ? `
     html, body { writing-mode:vertical-rl !important; width:auto !important; height:auto !important;
       max-width:none !important; max-height:none !important; }
+    body { line-height:2.2 !important; }   /* columns look closer together than lines */
     /* Zhuyin fonts swap in digits drawn sideways for vertical text: turn that off */
     reader-number { text-orientation:upright; font-feature-settings:"vert" 0; }
     html { overscroll-behavior:none; }   /* a swipe past the end is not "back" */
@@ -247,7 +248,7 @@ function showLevel() {
   $("zhuyinRange").disabled = !usable;
   $("zhuyinRange").ariaValueText = $("zhuyinText").textContent =
     !usable ? "This article has no zhuyin" : !n ? "On every word" : n === Infinity ? "None"
-      : `Not on the ${n.toLocaleString("en")} most common words`;
+      : `Excluding ${n.toLocaleString("en")} most common words`;
 }
 
 function setZhuyin() {

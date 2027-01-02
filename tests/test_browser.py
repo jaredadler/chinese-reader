@@ -671,7 +671,7 @@ def test_zhuyin_level(page, tmp_path):
     assert marked and marked == page.evaluate(
         "([a, b]) => viewer.contentDocument.querySelector('#p').textContent.slice(a, b)", [2, 7])
     page.evaluate("showPane('viewPane')")
-    expect(page.locator("#zhuyinText")).to_have_text("Not on the 2,000 most common words")
+    expect(page.locator("#zhuyinText")).to_have_text("Excluding 2,000 most common words")
     assert_fits(page)
     assert page.problems == []
 

@@ -16,6 +16,7 @@ button:disabled { opacity:.5; cursor:default; }
 .library { display:flex; flex-direction:column; min-height:0; background:var(--panel); border-right:1px solid var(--border); }
 .library-body { flex:1; min-height:0; display:flex; }
 .no-library .library-body, .no-library #library [data-tab], #currentTitle, #backdrop { display:none; }
+#verticalBtn { margin-top:8px; }
 .main-action { width:100%; min-height:36px; margin-bottom:10px; }
 #zhuyinOption { display:grid; grid-template-columns:auto minmax(0,140px); }
 #zhuyinText { grid-column:1 / -1; margin-top:-10px; font-size:.85em; opacity:.75; }

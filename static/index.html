@@ -27,7 +27,7 @@
         </div>
         <div id="viewPane" class="pane" hidden>
           <label class="option">Size <input id="sizeRange" type="range" min="16" max="30" value="22"></label>
-          <label class="option" id="zhuyinOption">Zhuyin
+          <label class="option" id="zhuyinOption">Annotation
             <input id="zhuyinRange" type="range" min="0" max="7" value="0">
             <output id="zhuyinText"></output>
           </label>
@@ -38,9 +38,7 @@
               <option value="dark">Dark</option>
             </select>
           </label>
-          <div class="option">Text direction
-            <button id="verticalBtn" type="button" aria-pressed="false" title="Vertical text, read from right to left">Vertical</button>
-          </div>
+          <button id="verticalBtn" class="main-action" type="button" aria-pressed="false" title="Vertical text, read from right to left">Reading Orientation</button>
         </div>
       </div>
     </aside>
