@@ -131,7 +131,7 @@ function renderArticles() {
     row.append(open, del);
     return row;
   }));
-  if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file, add a Wikipedia link or paste text."));
+  if (!articles.length) $("articleList").append(el("li", "empty", "No articles yet. Upload an .html file, add a Wikipedia link, paste text or read a photo."));
   showReadingLevel();
 }
 
@@ -209,6 +209,80 @@ $("linkForm").onsubmit = guard(async e => {
   }
 });
 
+// Photos are read by the server, and their text goes in the box for checking.
+// They are kept with the article, as JPEGs in base64.
+const MAX_PHOTOS = 6;
+let photos = [];
+
+// A smaller JPEG uploads faster and reads as well. It also leaves out the photo's location.
+async function shrink(file) {
+  let image;
+  try { image = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch { throw new Error(`"${file.name}" can't be opened as a photo. Try a JPEG or PNG.`); }
+  const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
+  const canvas = el("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#fff";   // behind transparent pictures
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+  image.close();
+  return new Promise((done, fail) => canvas.toBlob(
+    blob => blob ? done(blob) : fail(new Error("The photo could not be prepared.")), "image/jpeg", 0.85));
+}
+const toBase64 = blob => new Promise((done, fail) => {
+  const reader = new FileReader();
+  reader.onload = () => done(reader.result.split(",")[1]);
+  reader.onerror = () => fail(new Error("The photo could not be prepared."));
+  reader.readAsDataURL(blob);
+});
+
+function renderPhotos() {
+  $("pasteHeading").textContent = photos.length ? "Check the text" : "Paste text";
+  $("photoList").hidden = !photos.length;
+  $("photoList").replaceChildren(...photos.map((data, i) => {
+    const box = el("div"), view = el("button", "photo"), image = el("img"), remove = el("button", "remove", "×");
+    view.type = remove.type = "button";
+    image.src = `data:image/jpeg;base64,${data}`;
+    image.alt = `Photo ${i + 1}`;
+    view.title = "Make larger or smaller";
+    view.append(image);
+    view.onclick = () => box.classList.toggle("large");
+    remove.ariaLabel = remove.title = `Remove photo ${i + 1}`;
+    remove.onclick = () => { photos.splice(i, 1); renderPhotos(); };
+    box.append(view, remove);
+    return box;
+  }));
+}
+
+$("photoBtn").onclick = () => $("photoInput").click();
+$("photoInput").onchange = guard(async e => {
+  const files = [...e.target.files], button = $("photoBtn");
+  e.target.value = "";
+  if (!files.length) return;
+  if (photos.length + files.length > MAX_PHOTOS) throw new Error(`An article can have up to ${MAX_PHOTOS} photos.`);
+  $("pasteBtn").disabled = button.disabled = true;
+  let empty = 0, failure;
+  try {
+    for (const [i, file] of files.entries()) {
+      status(`Reading photo ${i + 1} of ${files.length}...`);
+      const small = await shrink(file), form = new FormData();
+      form.append("file", small, "photo.jpg");
+      const { text } = await (await api("/api/photos/text", { method: "POST", body: form })).json();
+      if (!text) { empty++; continue; }
+      photos.push(await toBase64(small));
+      const box = $("pasteText");
+      box.value += (box.value && "\n") + text;
+    }
+  } catch (err) { failure = err; }   // what was read before it is still worth showing
+  $("pasteBtn").disabled = button.disabled = false;
+  renderPhotos();
+  if (photos.length && empty < files.length) $("pasteDialog").showModal();
+  if (failure) throw failure;
+  status(empty ? `No text found in ${empty} of ${files.length} photos.` : "");
+});
+
 $("pasteBtn").onclick = () => $("pasteDialog").showModal();
 $("pasteCancel").onclick = () => $("pasteDialog").close();
 try { $("geminiBox").checked = localStorage.getItem("gemini") !== "no"; } catch {}
@@ -217,14 +291,16 @@ $("geminiBox").onchange = e => {
 };
 $("pasteForm").onsubmit = guard(async () => {   // this also closes the dialog
   const button = $("pasteBtn");
-  button.disabled = true;
+  button.disabled = $("photoBtn").disabled = true;
   button.textContent = "Adding...";
   try {   // after an error the text is still there, to try again
     await addArticle("/api/articles/text",
-      { title: $("pasteTitle").value, text: $("pasteText").value, gemini: $("geminiBox").checked });
+      { title: $("pasteTitle").value, text: $("pasteText").value, gemini: $("geminiBox").checked, photos });
     $("pasteTitle").value = $("pasteText").value = "";
+    photos = [];
+    renderPhotos();
   } finally {
-    button.disabled = false;
+    button.disabled = $("photoBtn").disabled = false;
     button.textContent = "Paste text";
   }
 });

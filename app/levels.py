@@ -29,8 +29,9 @@ def _levels():
 
 
 def text_of(html):
-    # Embedded fonts can be many MB: drop them before parsing
+    # Embedded fonts and photos can be many MB: drop them before parsing
     html = re.sub(r"(?is)<(style|script)\b.*?</\1\s*>", "", html)
+    html = re.sub(r'"data:image/[^"]*"', '""', html)
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup.select("head, footer"):
         tag.decompose()

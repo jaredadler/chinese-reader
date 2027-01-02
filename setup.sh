@@ -5,7 +5,7 @@ source "$(dirname "$0")/scripts/common.sh"
 echo "Enabling APIs..."
 gcloud services enable run.googleapis.com iap.googleapis.com firestore.googleapis.com \
   storage.googleapis.com aiplatform.googleapis.com cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com
+  artifactregistry.googleapis.com vision.googleapis.com
 
 echo "Creating the article bucket..."
 gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1 ||

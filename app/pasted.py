@@ -45,8 +45,11 @@ def split(title, text):
     return title, paragraphs
 
 
-async def load(title, text, gemini):
-    """(title, annotated HTML), or None if there is no text."""
+async def load(title, text, gemini, photos=()):
+    """(title, annotated HTML), or None if there is no text.
+
+    Photos (JPEGs in base64) go below the text, inside the HTML, so they are deleted with it.
+    """
 
     def prepare():
         name, paragraphs = split(title, text)
@@ -57,4 +60,6 @@ async def load(title, text, gemini):
     if not paragraphs:
         return None
     heading, *annotated = await annotate.annotate([title, *paragraphs], gemini)
-    return title, page.render(title, heading, "\n".join(f"<p>{html.escape(p)}</p>" for p in annotated))
+    body = [f"<p>{html.escape(p)}</p>" for p in annotated]
+    body += [f'<figure><img src="data:image/jpeg;base64,{photo}" alt=""></figure>' for photo in photos]
+    return title, page.render(title, heading, "\n".join(body))

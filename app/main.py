@@ -1,6 +1,8 @@
 """Routes, security headers and static files."""
 import asyncio
+import base64
 import re
+import threading
 import uuid
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -14,8 +16,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import ai, dictionary, levels, pasted, storage, wikipedia, words
+from . import ai, dictionary, levels, pasted, photo, storage, wikipedia, words
 
+MAX_PHOTO = 4 * 1024 * 1024  # the page shrinks photos to under 1 MB or so
 MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
 CSP = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; "
@@ -165,17 +168,49 @@ async def import_article(link: Link):
     return await asyncio.to_thread(save_article, title[:300], html.encode())
 
 
+JPEG = b"\xff\xd8\xff"
+counting = threading.Lock()
+
+
+@app.post("/api/photos/text")
+def read_photo(file: UploadFile):
+    """The text in one photo, for the reader to check before adding it."""
+    image = file.file.read(MAX_PHOTO + 1)
+    if len(image) > MAX_PHOTO:
+        raise HTTPException(413, "The photo is too large.")
+    if not image.startswith(JPEG):
+        raise HTTPException(415, "The photo is not a JPEG.")
+    with counting:
+        allowed = store.count_photo(photo.month(), photo.MONTHLY_LIMIT)
+    if not allowed:
+        raise HTTPException(
+            429, f"That is {photo.MONTHLY_LIMIT} photos this month, the app's limit to stay free of charge.")
+    try:
+        return {"text": photo.read(image)}
+    except photo.PhotoError as err:
+        raise HTTPException(502, str(err)) from None
+
+
 class PastedText(BaseModel):
     title: str = Field("", max_length=300)
     text: str = Field(max_length=100_000)
     gemini: bool = True
+    photos: list[Annotated[str, Field(max_length=MAX_PHOTO * 4 // 3 + 4)]] = Field([], max_length=6)  # base64
+
+    @field_validator("photos")
+    @classmethod
+    def are_jpegs(cls, photos):
+        for data in photos:
+            if not base64.b64decode(data, validate=True).startswith(JPEG):
+                raise ValueError("must be JPEGs")
+        return photos
 
 
 @app.post("/api/articles/text")
 async def add_text(body: PastedText):
-    """Like an import, but of text the reader pasted."""
+    """Like an import, but of text the reader pasted, or checked after a photo was read."""
     async with importing:
-        made = await pasted.load(body.title, body.text, body.gemini)
+        made = await pasted.load(body.title, body.text, body.gemini, body.photos)
     if not made:
         raise HTTPException(400, "There is no text to add.")
     title, html = made

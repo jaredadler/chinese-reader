@@ -5,6 +5,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 - Upload `.html` articles and keep them in a library: a sidebar on a computer, a drop-down list on a phone.
 - Or paste a link to a Chinese Wikipedia article: the app fetches it, adds zhuyin and puts it in the library.
 - Or paste the text of any article. Simplified Chinese is converted to traditional.
+- Or take a photo of text, such as a museum placard. The app reads it, and you check the text before adding it.
 - See how hard each article is: its level in TOCFL and HSK is shown in the list, with details under **View**.
 - Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
@@ -19,7 +20,7 @@ You deploy your own copy to your own Google Cloud project, and only the Google a
 
 ## Run it on your computer
 
-You need Python 3.12. No Google account is needed: AI replies are fake and files stay in `./data/`. Dictionary lookups are real; add `MOEDICT=off` to work offline.
+You need Python 3.12. No Google account is needed: AI replies and photo texts are fake and files stay in `./data/`. Dictionary lookups are real; add `MOEDICT=off` to work offline.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
@@ -178,6 +179,15 @@ Each line becomes a paragraph, and zhuyin is added as for Wikipedia articles. If
 - **Simplified Chinese** is converted to Taiwan's characters with [OpenCC](https://github.com/BYVoid/OpenCC) (Apache 2.0). The words themselves stay as written.
 - Check that a site's terms allow your use of its text.
 
+## Photos
+
+**Photo** reads up to 6 photos for an article with [Google Cloud Vision](https://cloud.google.com/vision/docs/ocr). The text goes in the same box as pasted text, for you to correct.
+
+- **Cost:** Google reads 1,000 photos a month for free, then charges [$1.50 per 1,000](https://cloud.google.com/vision/pricing). The app stops at 900 a month (`MONTHLY_LIMIT` in `app/photo.py`).
+- **Privacy:** each photo is sent to Google. The page first shrinks it to 2,000 pixels, which also removes the location saved in it.
+- **Storage:** photos are kept inside the article, below its text, and deleted with it. Remove one in the box if you don't want to keep it.
+- If you ran `setup.sh` before the app had this, enable the API once: `gcloud services enable vision.googleapis.com --project=your-project-id`
+
 ## Reading levels
 
 Each article gets a TOCFL and an HSK level when it's added. Articles added earlier get theirs the next time you open the app.
@@ -196,6 +206,7 @@ Each article gets a TOCFL and an HSK level when it's added. Articles added earli
 - `app/dictionary.py`: dictionary lookups and pinyin to zhuyin conversion
 - `app/wikipedia.py`: fetching and cleaning Wikipedia articles
 - `app/pasted.py`: pasted text, and simplified to traditional conversion
+- `app/photo.py`: reading the text in photos
 - `app/page.py`: the HTML page made for an annotated article
 - `app/annotate.py`: choosing zhuyin readings
 - `app/levels.py`: estimating an article's reading level

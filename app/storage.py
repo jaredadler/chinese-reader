@@ -61,6 +61,15 @@ class LocalStorage:
     def delete_note(self, note_id):
         (self.notes / f"{note_id}.json").unlink(missing_ok=True)
 
+    def count_photo(self, month, limit):
+        """Counts one more photo this month. False if that would pass the limit."""
+        path = self.articles.parent / f"photos-{month}.json"
+        count = json.loads(path.read_text()) if path.exists() else 0
+        if count >= limit:
+            return False
+        self._write(path, json.dumps(count + 1).encode())
+        return True
+
 
 class GcpStorage:
     """Article HTML in Cloud Storage; article details and notes in Firestore."""
@@ -118,6 +127,15 @@ class GcpStorage:
 
     def delete_note(self, note_id):
         self.db.collection("notes").document(note_id).delete()
+
+    def count_photo(self, month, limit):
+        from google.cloud import firestore
+
+        usage = self.db.collection("usage").document(month)
+        if ((usage.get().to_dict() or {}).get("photos", 0)) >= limit:
+            return False
+        usage.set({"photos": firestore.Increment(1)}, merge=True)
+        return True
 
 
 def from_env():
