@@ -294,16 +294,20 @@ function setVertical(on) {
 
   vertical = on;
   $("verticalBtn").ariaPressed = on;
+  $("horizontalBtn").ariaPressed = !on;
   styleArticle();
   if (!block) return;
   const [newStart, newLength] = edges(block);
   const by = newStart + part * newLength;
   win.scrollBy(vertical ? { left: -by, behavior: "instant" } : { top: by, behavior: "instant" });
 }
-$("verticalBtn").onclick = () => {
-  setVertical(!vertical);
-  try { localStorage.setItem("vertical", vertical ? "1" : ""); } catch {}
-};
+function chooseVertical(on) {
+  if (on === vertical) return;
+  setVertical(on);
+  try { localStorage.setItem("vertical", on ? "1" : ""); } catch {}
+}
+$("verticalBtn").onclick = () => chooseVertical(true);
+$("horizontalBtn").onclick = () => chooseVertical(false);
 
 // Columns scroll sideways, so make the wheel and the paging keys do that
 function bindScrolling(doc) {
