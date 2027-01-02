@@ -10,6 +10,7 @@ export INPUT_PRICE=${INPUT_PRICE:-1.50} OUTPUT_PRICE=${OUTPUT_PRICE:-7.50}
 DAYS=${1:-30}
 [[ "$DAYS" =~ ^[1-9][0-9]*$ ]] || fail "Give a number of days, such as 7"
 
+# shellcheck disable=SC2016  # the $ signs below are Python, for dollars
 gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$SERVICE\" AND jsonPayload.message=\"Gemini usage\"" \
   --freshness="${DAYS}d" --format=json | python3 -c '
 import collections, json, os, sys
