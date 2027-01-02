@@ -278,7 +278,7 @@ def delete_note(note_id: uuid.UUID):
 
 
 # ---------- dictionary and AI ----------
-AI_LABEL = "AI answer (no dictionary entry found)\n\n"
+AI_LABEL = "Source: Gemini (AI answer, no dictionary entry found)\n"
 
 
 class Explain(BaseModel):

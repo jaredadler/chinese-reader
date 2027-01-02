@@ -710,6 +710,11 @@ const LABELS = { define: "Define", english: "Explain 英", explain: "Explain 中
 const lookups = ({ answers }) => clip(Object.entries(answers)
   .map(([action, answer]) => `[${LABELS[action]}]\n${answer.trim()}`).join("\n\n"), 20000);
 
+// Define starts each source's part with a line naming it
+function showAnswer(out, action, answer) {
+  if (action !== "define") { out.textContent = answer; return; }
+  out.replaceChildren(...answer.split(/^(Source: .*)$/m).map((part, i) => i % 2 ? el("strong", "source", part) : part));
+}
 async function explain(action) {
   const target = selection;
   if (!target) return;
@@ -735,7 +740,7 @@ async function explain(action) {
       const { value, done } = await reader.read();
       answer += decoder.decode(value, { stream: !done });
       if (mine !== controller) return;
-      out.textContent = answer;
+      showAnswer(out, action, answer);
       if (done) break;
     }
     target.answers[action] = answer;

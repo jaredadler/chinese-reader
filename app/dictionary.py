@@ -139,7 +139,7 @@ def _numbered(items):
 
 
 async def define(text):
-    """The entry as plain text, or None if neither dictionary has it."""
+    """Each dictionary's entry under a "Source: " line, as plain text. None if neither has the word."""
     word = text.strip(PUNCTUATION)
     if not WORD.fullmatch(word):
         return None
@@ -147,11 +147,10 @@ async def define(text):
     if not chinese and not english:
         return None
 
-    parts, sources = [], []
-    for reading, definitions in chinese:
-        parts.append(f"{reading}\n{_numbered(definitions)}")
+    sections = []
     if chinese:
-        sources.append(MOEDICT_SOURCE)
+        entries = [f"{reading}\n{_numbered(definitions)}" for reading, definitions in chinese]
+        sections.append(f"Source: {MOEDICT_SOURCE}\n" + "\n\n".join(entries))
     if english:
         # With a single reading the ministry's zhuyin above already covers it
         show_reading = len(chinese) != 1 or len(english) != 1
@@ -159,8 +158,5 @@ async def define(text):
             (f"{reading}\n" if show_reading else "") + _numbered(meanings)
             for reading, meanings in english
         ]
-        if chinese:
-            entries[0] = f"English\n{entries[0]}"
-        parts += entries
-        sources.append(CEDICT_SOURCE)
-    return "\n\n".join(parts) + "\n\n—\n" + "\n".join(sources)
+        sections.append(f"Source: {CEDICT_SOURCE}\n" + "\n\n".join(entries))
+    return "\n\n".join(sections)

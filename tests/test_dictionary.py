@@ -69,9 +69,11 @@ def test_every_cedict_reading_converts():
 def test_both_dictionaries(asked):
     entry = define("「銀行」，")
     assert asked == ["銀行"]
-    assert entry.startswith("ㄧㄣˊ ㄏㄤˊ\n1. 一種金融機構。\n2. 做金銀首飾的行業。\n\nEnglish\n1. bank")
+    assert entry.startswith(
+        f"Source: {dictionary.MOEDICT_SOURCE}\nㄧㄣˊ ㄏㄤˊ\n1. 一種金融機構。\n2. 做金銀首飾的行業。\n\n"
+        f"Source: {dictionary.CEDICT_SOURCE}\n1. bank")
     assert "金瓶梅" not in entry
-    assert "教育部" in entry and "CC-CEDICT" in entry
+    assert entry.count("Source: ") == 2
 
 
 def test_every_reading_is_shown(asked):
@@ -80,14 +82,14 @@ def test_every_reading_is_shown(asked):
 
 
 def test_taiwan_spelling_and_readings(asked):
-    assert define("台灣").startswith("ㄊㄞˊ ㄨㄢ\n指臺灣本島。")
+    assert define("台灣").startswith(f"Source: {dictionary.MOEDICT_SOURCE}\nㄊㄞˊ ㄨㄢ\n指臺灣本島。")
     assert asked == ["台灣", "臺灣"]
-    assert define("垃圾").startswith("ㄌㄜˋ ㄙㄜˋ\n")
+    assert define("垃圾").startswith(f"Source: {dictionary.CEDICT_SOURCE}\nㄌㄜˋ ㄙㄜˋ\n")
 
 
 def test_only_cedict_has_it(asked):
     entry = define("手機")
-    assert entry.startswith("ㄕㄡˇ ㄐㄧ\ncell phone") and "教育部" not in entry
+    assert entry.startswith(f"Source: {dictionary.CEDICT_SOURCE}\nㄕㄡˇ ㄐㄧ\ncell phone") and "教育部" not in entry
 
 
 @pytest.mark.parametrize("reply", [
@@ -119,10 +121,10 @@ def test_define_route(asked):
 
 def test_falls_back_to_gemini(asked):
     text = ask("很好吃的飯").text
-    assert text.startswith("AI answer (no dictionary entry found)\n\n") and "test reply" in text
+    assert text.startswith("Source: Gemini (AI answer, no dictionary entry found)\n") and "test reply" in text
 
 
 def test_explain_skips_the_dictionary(asked):
     text = ask("銀行", "explain").text
-    assert "test reply" in text and "AI answer" not in text
+    assert "test reply" in text and "Source: " not in text
     assert asked == []

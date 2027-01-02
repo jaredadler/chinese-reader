@@ -7,7 +7,7 @@ A private web app for reading zhuyin-annotated Chinese articles on a computer or
 - Or paste the text of any article. Simplified Chinese is converted to traditional.
 - Or take a photo of text, such as a museum placard. The app reads it, and you check the text before adding it.
 - See how hard each article is: its level in TOCFL and HSK is shown in the list, with details under **View**.
-- Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. If neither has it, Gemini answers instead, and the answer says so.
+- Select a word and press the book button (**Define**) for its zhuyin, Chinese definition and English meaning from two dictionaries. Each part of the answer names its source. If neither dictionary has the word, Gemini answers instead, and the answer says so.
 - Ask Gemini to explain the selection: **中** gives its meaning in context, and **英** translates it into English.
 - Read in lines, or in vertical columns from right to left (**Reading Orientation** under **View**).
 - Hide zhuyin on words you know: the **Annotation** slider under **View** goes from every word, through the 500 to 10,000 most common, to none.
