@@ -1,6 +1,7 @@
 """Routes, security headers and static files."""
 import asyncio
 import base64
+import hashlib
 import re
 import threading
 import uuid
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import ai, dictionary, levels, pasted, photo, storage, wikipedia, words
+from . import ai, dictionary, highlights, levels, pasted, photo, storage, wikipedia, words
 
 MAX_PHOTO = 4 * 1024 * 1024  # the page shrinks photos to under 1 MB or so
 MAX_UPLOAD = 30 * 1024 * 1024  # Cloud Run caps HTTP/1 requests at 32 MiB
@@ -125,28 +126,35 @@ def add_article(file: UploadFile):
     return save_article(article_title(text, name), html)
 
 
+def details(html: bytes):
+    """What the list shows about an article, besides its title and date."""
+    # Without photos, which would take 4 times their size as text
+    text = re.sub(rb'"data:image/[^"]*"', b'""', html).decode("utf-8-sig")
+    return {"size": len(html), "levels": levels.score(text), "editable": pasted.parse(html) is not None}
+
+
 def save_article(title, html: bytes):
+    if len(html) > MAX_UPLOAD:
+        raise HTTPException(413, "The article would be over 30 MB. Remove a photo.")
     meta = {
         "id": str(uuid.uuid4()),
         "title": title,
         "createdAt": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
-        "size": len(html),
-        "levels": levels.score(html.decode("utf-8-sig")),
+        **details(html),
     }
     store.add_article(meta, html)
     return meta
 
 
-@app.post("/api/articles/{article_id}/levels")
-def score_article(article_id: uuid.UUID):
-    """Scores an article saved before the app did so."""
+@app.post("/api/articles/{article_id}/details")
+def add_details(article_id: uuid.UUID):
+    """For an article saved before the app noted these."""
     try:
-        html = store.get_article(str(article_id))
-        scores = levels.score(html.decode("utf-8-sig"))
-        store.update_article(str(article_id), {"levels": scores})
+        found = details(store.get_article(str(article_id)))
+        store.update_article(str(article_id), found)
     except storage.NotFound:
         raise HTTPException(404, "Article not found.") from None
-    return scores
+    return found
 
 
 class Link(BaseModel):
@@ -195,13 +203,13 @@ class PastedText(BaseModel):
     title: str = Field("", max_length=300)
     text: str = Field(max_length=100_000)
     gemini: bool = True
-    photos: list[Annotated[str, Field(max_length=MAX_PHOTO * 4 // 3 + 4)]] = Field([], max_length=6)  # base64
+    photos: list[Annotated[str, Field(max_length=MAX_PHOTO * 4 // 3 + 4)]] = Field([], max_length=20)  # base64
 
     @field_validator("photos")
     @classmethod
     def are_jpegs(cls, photos):
         for data in photos:
-            if not base64.b64decode(data, validate=True).startswith(JPEG):
+            if isinstance(data, str) and not base64.b64decode(data, validate=True).startswith(JPEG):
                 raise ValueError("must be JPEGs")
         return photos
 
@@ -210,11 +218,62 @@ class PastedText(BaseModel):
 async def add_text(body: PastedText):
     """Like an import, but of text the reader pasted, or checked after a photo was read."""
     async with importing:
-        made = await pasted.load(body.title, body.text, body.gemini, body.photos)
+        made = await pasted.load(body.title, body.text, body.gemini, [p.encode() for p in body.photos])
     if not made:
         raise HTTPException(400, "There is no text to add.")
     title, html = made
-    return await asyncio.to_thread(save_article, title[:300], html.encode())
+    return await asyncio.to_thread(save_article, title[:300], html)
+
+
+def version(html: bytes):
+    return hashlib.sha256(html).hexdigest()
+
+
+class EditedText(PastedText):
+    version: str = Field(max_length=64)  # the one that was edited
+    photos: list[
+        Annotated[int, Field(ge=0)]  # a photo the article already has, by position
+        | Annotated[str, Field(max_length=MAX_PHOTO * 4 // 3 + 4)]
+    ] = Field([], max_length=20)
+
+
+@app.put("/api/articles/{article_id}/text")
+async def edit_text(article_id: uuid.UUID, body: EditedText):
+    """Replaces the text of a pasted article. Its highlights move along with their words."""
+    async with importing:
+        try:
+            old = await asyncio.to_thread(store.get_article, str(article_id))
+            if version(old) != body.version:
+                raise HTTPException(
+                    409, "The article has changed since you opened it. Copy your changes, cancel, and edit it again.")
+            saved = pasted.parse(old)
+            if not saved:
+                raise HTTPException(400, "Only pasted text and photos can be edited.")
+            if any(isinstance(p, int) and p >= len(saved.photos) for p in body.photos):
+                raise HTTPException(400, "The article has no such photo.")
+            photos = [saved.photos[p] if isinstance(p, int) else p.encode() for p in body.photos]
+            made = await pasted.edit(saved, body.title, body.text, body.gemini, photos)
+            if not made:
+                raise HTTPException(400, "There is no text to save.")
+            title, html = made
+            if len(html) > MAX_UPLOAD:
+                raise HTTPException(413, "The article would be over 30 MB. Remove a photo.")
+            return await asyncio.to_thread(replace_article, str(article_id), title[:300], saved.lines, html)
+        except storage.NotFound:
+            raise HTTPException(404, "Article not found.") from None
+
+
+def replace_article(article_id, title, old_lines, html):
+    changes = {"title": title, **details(html)}
+    notes = [n for n in store.list_notes() if n["articleId"] == article_id]
+    placed = [n for n in notes if n["start"] is not None]
+    spans = highlights.move(
+        ["", *old_lines], ["", *pasted.parse(html).lines], [(n["start"], n["end"]) for n in placed]) if placed else []
+    moved = {n["id"]: {"source": title} for n in notes}
+    for note, span in zip(placed, spans):
+        moved[note["id"]] |= dict(zip(("start", "end"), span or (None, None)))
+    store.replace_article(article_id, changes, html, moved)
+    return {"id": article_id, **changes}
 
 
 @app.get("/api/articles/{article_id}")
@@ -224,7 +283,7 @@ def get_article(article_id: uuid.UUID):
     except storage.NotFound:
         raise HTTPException(404, "Article not found.") from None
     # Never text/html: untrusted markup is only rendered in the sandboxed iframe
-    return Response(html, media_type="text/plain; charset=utf-8")
+    return Response(html, media_type="text/plain; charset=utf-8", headers={"X-Version": version(html)})
 
 
 @app.delete("/api/articles/{article_id}")
@@ -240,8 +299,8 @@ Offset = Annotated[int, Field(ge=0, le=100_000_000)]
 class Note(BaseModel):
     articleId: uuid.UUID
     source: str = Field(max_length=500)
-    start: Offset
-    end: Offset
+    start: Offset | None  # None once its text was edited away
+    end: Offset | None
     quote: str = Field(min_length=1, max_length=20_000)
     context: str = Field(max_length=4000)
     aiNote: str = Field("", max_length=20_000)
@@ -255,7 +314,9 @@ class Note(BaseModel):
 
     @model_validator(mode="after")
     def in_order(self):
-        if self.end <= self.start:
+        if self.start is None and self.end is None:
+            return self
+        if self.start is None or self.end is None or self.end <= self.start:
             raise ValueError("end must be after start")
         return self
 

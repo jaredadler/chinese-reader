@@ -92,5 +92,5 @@ def test_photos_stay_with_the_article(client):
     assert re.search(rf'內容</p>\n<figure><img src="data:image/jpeg;base64,{re.escape(data)}" alt=""></figure>\n</body>', page)
     for bad in ('"><script>', base64.b64encode(b"GIF89a").decode(), "é"):
         assert client.post("/api/articles/text", json={"text": "字", "photos": [bad]}).status_code == 422
-    assert client.post("/api/articles/text", json={"text": "字", "photos": [data] * 7}).status_code == 422
+    assert client.post("/api/articles/text", json={"text": "字", "photos": [data] * 21}).status_code == 422
     assert client.get("/api/articles").json() == [saved]

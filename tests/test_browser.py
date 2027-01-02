@@ -710,7 +710,7 @@ def test_reading_level(page, tmp_path):
     old = page.request.get("/api/articles").json()
     del old[0]["levels"]
     page.route("**/api/articles", lambda route: route.fulfill(json=old))
-    with page.expect_response("**/levels") as reply:
+    with page.expect_response("**/details") as reply:
         page.reload()
     assert reply.value.ok
     expect(badges).to_have_text(shown)
@@ -727,7 +727,7 @@ def test_reading_level(page, tmp_path):
 
 def test_paste_text(page):
     opener, dialog = page.get_by_role("button", name="Paste text", exact=True), page.locator("#pasteDialog")
-    text, add = dialog.get_by_label("Text", exact=True), dialog.get_by_role("button", name="Add")
+    text, add = dialog.get_by_label("Text", exact=True), dialog.get_by_role("button", name="Add", exact=True)
     page.press_button(opener)
     page.press_button(add)  # nothing to add yet
     expect(dialog).to_be_visible()
@@ -782,7 +782,7 @@ def test_photo(page, tmp_path):
     expect(badge).to_have_count(1)
 
     text.fill("展覽說明\n他在銀行工作。")
-    page.press_button(dialog.get_by_role("button", name="Add"))
+    page.press_button(dialog.get_by_role("button", name="Add", exact=True))
     image = page.frame_locator("#viewer").locator("figure img")
     expect(image).to_have_count(1)
     assert page.evaluate("viewer.contentDocument.querySelector('figure img').naturalWidth") > 0
@@ -796,3 +796,88 @@ def test_photo(page, tmp_path):
     page.locator("#photoInput").set_input_files(broken)
     expect(page.locator("#status")).to_contain_text("can't be opened")
     expect(dialog).to_be_hidden()
+
+
+def test_edit(page, tmp_path):
+    photo = tmp_path / "photo.png"
+    page.screenshot(path=photo)
+    dialog, text = page.locator("#pasteDialog"), page.locator("#pasteText")
+    frame, edit = page.frame_locator("#viewer"), page.get_by_role("button", name='Edit "手冊"')
+    save = dialog.get_by_role("button", name="Save", exact=True)
+    cancel = dialog.get_by_role("button", name="Cancel")
+    marks = "[...viewer.contentDocument.querySelectorAll('mark')].map(m => clean(m.textContent))"
+
+    def library():
+        if not page.locator("#pasteBtn").is_visible():
+            page.press_button(page.get_by_role("button", name="Open sidebar"))
+
+    # A draft of another article isn't mixed up with the edited one
+    text.evaluate("box => box.value = '草稿'")
+    saved = page.evaluate("""() => api("/api/articles/text", json("POST", { title: "手冊", text:
+        "他在銀行工作。\\n第二段 & <b>。\\n" + "很長的一段。\\n".repeat(60), gemini: false })).then(r => r.json())""")
+    page.reload()
+    expect(page.locator("#articleList .title")).to_have_count(1)
+    page.evaluate("id => openArticle(id)", saved["id"])
+    expect(frame.locator("p")).to_have_count(62)
+    expect(page.locator("#status")).to_be_empty()  # loaded
+    select(page, "p", 2, 4)
+    with page.expect_response("**/api/notes/*"):
+        page.press_button(page.locator("#highlightBtn"))
+    expect(frame.locator("mark").first).to_be_visible()
+    page.evaluate("viewer.contentWindow.scrollTo(0, 300)")
+    text.evaluate("box => box.value = '草稿'")
+
+    library()
+    page.press_button(edit)
+    expect(page.locator("#pasteHeading")).to_have_text("Edit article")
+    assert text.input_value().startswith("他在銀行工作。\n第二段 & <b>。\n很長的一段。\n")
+    with page.expect_response("**/api/photos/text"):
+        page.locator("#photoInput").set_input_files(photo)
+    expect(page.locator("#photoList img")).to_have_count(1)
+    assert text.input_value().endswith("很長的一段。\n測試照片\n這是假的文字，因為 FAKE_AI 已開啟。")
+    assert_fits(page)
+
+    # Leaving asks first, and brings the draft back
+    page.once("dialog", lambda d: d.dismiss())
+    page.press_button(cancel)
+    expect(dialog).to_be_visible()
+    page.once("dialog", lambda d: d.accept())
+    page.press_button(cancel)
+    expect(dialog).to_be_hidden()
+    expect(text).to_have_value("草稿")
+    expect(page.locator("#photoList img")).to_have_count(0)
+
+    # A failed save keeps the changes on screen
+    page.press_button(edit)
+    expect(dialog).to_be_visible()
+    text.fill("新的第一段。\n" + text.input_value())
+    with page.expect_response("**/api/photos/text"):
+        page.locator("#photoInput").set_input_files(photo)
+    expect(save).to_be_enabled()
+    page.route("**/api/articles/*/text", lambda route: route.fulfill(status=409, json={"detail": "Changed"}))
+    page.press_button(save)
+    expect(page.locator("#pasteStatus")).to_have_text("Changed")
+    expect(dialog).to_be_visible()
+    page.unroute("**/api/articles/*/text")
+    page.problems.clear()
+    page.press_button(save)
+    expect(dialog).to_be_hidden()
+    expect(frame.locator("p")).to_have_count(65)
+    expect(frame.locator("figure img")).to_have_count(1)
+    expect(frame.locator("mark").first).to_be_visible()
+    assert "".join(page.evaluate(marks)) == "銀行"
+    assert page.evaluate("viewer.contentWindow.scrollY") == 300
+    expect(page.locator("#articleList li")).to_have_count(1)
+    expect(text).to_have_value("草稿")
+
+    # A highlight whose text is gone stays in the list
+    library()
+    page.press_button(edit)
+    expect(page.locator("#photoList img")).to_have_count(1)
+    text.fill("完全不同。")
+    page.press_button(save)
+    expect(frame.locator("p")).to_have_count(1)
+    expect(frame.locator("mark")).to_have_count(0)
+    expect(frame.locator("figure img")).to_have_count(1)
+    expect(page.locator("#noteCount")).to_have_text("1")
+    assert page.problems == []

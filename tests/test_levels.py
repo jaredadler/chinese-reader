@@ -57,9 +57,9 @@ def test_old_articles(tmp_path, monkeypatch):
 
     path = store.articles / f"{saved['id']}.json"
     path.write_text(json.dumps({k: v for k, v in saved.items() if k != "levels"}))
-    assert client.post(f"/api/articles/{saved['id']}/levels").json() == saved["levels"]
+    assert client.post(f"/api/articles/{saved['id']}/details").json() == {k: saved[k] for k in ("size", "levels", "editable")}
     assert client.get("/api/articles").json() == [saved]
 
     client.delete(f"/api/articles/{saved['id']}")
-    assert client.post(f"/api/articles/{saved['id']}/levels").status_code == 404
+    assert client.post(f"/api/articles/{saved['id']}/details").status_code == 404
     assert client.get("/api/articles").json() == []

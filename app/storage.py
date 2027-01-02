@@ -48,6 +48,15 @@ class LocalStorage:
         except FileNotFoundError:
             raise NotFound from None
 
+    def replace_article(self, article_id, changes, html: bytes, notes):
+        """New content and details, with changes to its notes: {note id: {field: value}}."""
+        self.update_article(article_id, changes)
+        self._write(self.articles / f"{article_id}.html", html)
+        for note_id, change in notes.items():
+            path = self.notes / f"{note_id}.json"
+            if path.exists():
+                self._write(path, json.dumps({**json.loads(path.read_text("utf-8")), **change}).encode())
+
     def delete_article(self, article_id):
         (self.articles / f"{article_id}.json").unlink(missing_ok=True)
         (self.articles / f"{article_id}.html").unlink(missing_ok=True)
@@ -109,6 +118,21 @@ class GcpStorage:
             return self._blob(article_id).download_as_bytes()
         except GoogleNotFound:
             raise NotFound from None
+
+    def replace_article(self, article_id, changes, html: bytes, notes):
+        old = self.get_article(article_id)
+        batch = self.db.batch()
+        batch.update(self.db.collection("articles").document(article_id), changes)
+        for note_id, change in notes.items():
+            batch.update(self.db.collection("notes").document(note_id), change)
+        blob = self._blob(article_id)
+        blob.upload_from_string(html, content_type="text/plain; charset=utf-8")
+        try:
+            batch.commit()  # all or nothing
+        except Exception:
+            # Highlights must match the text, so put the old one back
+            blob.upload_from_string(old, content_type="text/plain; charset=utf-8")
+            raise
 
     def delete_article(self, article_id):
         from google.api_core.exceptions import NotFound as GoogleNotFound
